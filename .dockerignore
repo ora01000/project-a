@@ -22,3 +22,8 @@ llm_model/
 
 # IDE / tooling
 .cursor/
+
+# Local secrets (never in build context)
+SECRET.md
+whatap.conf
+deploy/okd/whatap-configmap.yaml

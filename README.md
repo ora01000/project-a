@@ -115,6 +115,17 @@ IMAGE_TAG=pg261008 PUSH=true PLATFORMS=linux/amd64 bash scripts/docker-build-pus
 | `ora01000/project-a-backend` | `pg261008` |
 | `ora01000/project-a-frontend` | `pg261008` |
 
+사내망처럼 TLS를 가로채는 프록시 뒤에서 빌드하면 `curl`(exit 60)·`uv`·`npm` 다운로드가 인증서 오류로 실패합니다.
+프록시 CA(PEM)를 `--extra-ca`(또는 `EXTRA_CA_FILE`)로 넘기면 빌드 시에만 BuildKit secret으로 쓰이고 이미지에는 남지 않습니다.
+지정하지 않으면 기존과 동일하게 빌드합니다.
+
+```bash
+# macOS: 시스템 키체인의 사내 CA를 PEM으로 내보내기 (CA 이름은 환경에 맞게)
+security find-certificate -c "<사내 CA 이름>" -p /Library/Keychains/System.keychain > ~/corp-ca.pem
+IMAGE_TAG=pg261008 bash scripts/docker-build-push.sh --extra-ca ~/corp-ca.pem
+# 로컬 load (push 없이): bash scripts/docker-build-local.sh --extra-ca ~/corp-ca.pem
+```
+
 OKD 매니페스트 예시는 [`deploy/okd/`](deploy/okd/)을 참고하세요.
 
 ## 문서

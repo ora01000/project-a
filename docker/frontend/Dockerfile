@@ -3,7 +3,10 @@ FROM node:26.12.1-alpine AS build
 WORKDIR /app
 
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
+# Optional build secret `extra_ca` (PEM): extra CA for TLS-intercepting proxies (build time only).
+RUN --mount=type=secret,id=extra_ca,required=false \
+    if [ -s /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi \
+    && npm ci
 
 # Includes public/workflow-icons (served as /workflow-icons/*.svg after Vite build)
 COPY frontend/ ./
@@ -13,8 +16,11 @@ FROM nginx:1.31.3-alpine
 
 ENV TZ=Asia/Seoul
 
-RUN apk add --no-cache gettext tzdata \
-  && rm -f /etc/nginx/conf.d/default.conf
+RUN --mount=type=secret,id=extra_ca,required=false \
+  cat /etc/ssl/certs/ca-certificates.crt /run/secrets/extra_ca > /tmp/build-ca.pem 2>/dev/null \
+     || cp /etc/ssl/certs/ca-certificates.crt /tmp/build-ca.pem \
+  && SSL_CERT_FILE=/tmp/build-ca.pem apk add --no-cache gettext tzdata \
+  && rm -f /tmp/build-ca.pem /etc/nginx/conf.d/default.conf
 
 COPY docker/frontend/nginx-main.conf /etc/nginx/nginx.conf
 COPY docker/frontend/nginx.conf.template /etc/nginx/templates/default.conf.template

@@ -109,10 +109,18 @@ spec:
             - name: kubeconfig
               mountPath: /etc/k8s
               readOnly: true
+            # WhaTap APM: ConfigMap 이 없으면 빈 디렉터리 → entrypoint 가 연동을 건너뛴다.
+            - name: whatap-conf
+              mountPath: /etc/whatap
+              readOnly: true
       volumes:
         - name: kubeconfig
           secret:
             secretName: ax-k8s-kubeconfig
+            optional: true
+        - name: whatap-conf
+          configMap:
+            name: ax-whatap-config
             optional: true
 ---
 apiVersion: v1

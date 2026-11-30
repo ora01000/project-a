@@ -11,9 +11,13 @@ SECRET.md
 frontend/node_modules/
 frontend/dist/
 
-data/
-!data/.gitkeep
+/data/
+!/data/.gitkeep
 upload/*
 !upload/.gitkeep
 
 logs/frontend-access.log
+
+# WhaTap (license 포함)
+/whatap.conf
+deploy/okd/whatap-configmap.yaml

@@ -11,6 +11,56 @@ FRONTEND_IMAGE="${FRONTEND_IMAGE:-ora01000/project-a-frontend:${DEFAULT_TAG}}"
 PLATFORMS="${PLATFORMS:-linux/amd64}"
 BUILDER_NAME="${BUILDER_NAME:-project-a-multiarch}"
 PUSH="${PUSH:-true}"
+# PEM CA for a TLS-intercepting (corporate) proxy. Build time only: passed as BuildKit
+# secret `extra_ca`, never stored in the image. Empty = build exactly as before.
+EXTRA_CA_FILE="${EXTRA_CA_FILE:-}"
+
+usage() {
+  cat <<USAGE
+Usage: $(basename "$0") [--extra-ca FILE]
+
+  --extra-ca FILE   PEM CA for a TLS-intercepting proxy, used at build time only
+                    (BuildKit secret, not stored in the image). Same as EXTRA_CA_FILE=FILE.
+
+Env: IMAGE_TAG, BACKEND_IMAGE, FRONTEND_IMAGE, PLATFORMS, BUILDER_NAME, PUSH, EXTRA_CA_FILE
+USAGE
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --extra-ca)
+      [[ $# -ge 2 ]] || { echo "--extra-ca requires a file path" >&2; exit 2; }
+      EXTRA_CA_FILE="$2"
+      shift 2
+      ;;
+    --extra-ca=*)
+      EXTRA_CA_FILE="${1#--extra-ca=}"
+      shift
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown argument: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+SECRET_FLAG=()
+if [[ -n "${EXTRA_CA_FILE}" ]]; then
+  if [[ ! -s "${EXTRA_CA_FILE}" ]]; then
+    echo "extra CA file not found or empty: ${EXTRA_CA_FILE}" >&2
+    exit 2
+  fi
+  if ! grep -q -- "-----BEGIN CERTIFICATE-----" "${EXTRA_CA_FILE}"; then
+    echo "extra CA file is not PEM (expected -----BEGIN CERTIFICATE-----): ${EXTRA_CA_FILE}" >&2
+    exit 2
+  fi
+  SECRET_FLAG=(--secret "id=extra_ca,src=${EXTRA_CA_FILE}")
+fi
 
 # Backend image bundles agent prompts/skills/templates/guides from docs/
 # (see docker/backend/Dockerfile).
@@ -104,10 +154,14 @@ build_image() {
     --platform "${PLATFORMS}" \
     -f "${dockerfile}" \
     -t "${image}" \
+    ${SECRET_FLAG[@]+"${SECRET_FLAG[@]}"} \
     "${output_flag[@]}" \
     .
 }
 
+if [[ -n "${EXTRA_CA_FILE}" ]]; then
+  echo "==> Extra CA (build-time secret): ${EXTRA_CA_FILE}"
+fi
 ensure_builder
 verify_backend_deploy_assets
 verify_frontend_deploy_assets

@@ -23,6 +23,7 @@ dependencies = [
     "redis>=8.1.0",
     "sse-starlette>=3.4.5",
     "uvicorn>=0.50.2",
+    "whatap-python==2.3.0",
 ]
 
 [project.scripts]

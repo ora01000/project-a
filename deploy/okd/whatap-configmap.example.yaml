@@ -1,0 +1,19 @@
+# Example WhaTap APM ConfigMap — copy to whatap-configmap.yaml and fill (do not commit real values).
+# 이 ConfigMap 이 없으면 backend(api/worker)는 WhaTap 없이 기동한다.
+# 변경 후에는 파드를 재시작해야 반영된다 (entrypoint 가 기동 시 1회 복사).
+#   oc apply -f whatap-configmap.yaml
+#   oc rollout restart deployment/ax-backend-api deployment/ax-backend-worker
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ax-whatap-config
+  labels:
+    app: ax-platform
+data:
+  whatap.conf: |
+    license=CHANGE_ME
+    whatap.server.host=CHANGE_ME
+    app_name=ax-backend
+    app_process_name=uvicorn
+    # whatap-python 2.3.0: 없으면 에이전트가 시작되지 않는다 (entrypoint 가 기본 true 를 주입하지만 명시 권장).
+    apm_enabled=true
