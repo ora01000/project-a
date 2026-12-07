@@ -168,15 +168,49 @@ def _decrypt_user_field(raw: object | None, *, aad: str) -> str:
         return text.strip()
 
 
+@dataclass(frozen=True)
+class _JoinedUserFields:
+    requester_userid: str
+    requester_name: str
+    approver_userid: str | None
+    approver_name: str | None
+
+
+def _joined_user_fields(row, *, approver_idx: int | None) -> _JoinedUserFields:
+    requester_userid = _decrypt_user_field(row["requester_userid"], aad="userid")
+    requester_username = _decrypt_user_field(row["requester_username"], aad="username")
+    approver_userid = _decrypt_user_field(row["approver_userid"], aad="userid") or None
+    approver_username = _decrypt_user_field(row["approver_username"], aad="username")
+    return _JoinedUserFields(
+        requester_userid=requester_userid,
+        requester_name=build_requester_display_name(
+            userid=requester_userid,
+            username=requester_username,
+            depart=str(row["requester_user_depart"] or ""),
+            requester_email=str(row["requester_email"] or ""),
+        ),
+        approver_userid=approver_userid,
+        approver_name=(
+            (approver_username or approver_userid) if approver_idx is not None else None
+        ),
+    )
+
+
+def _optional_stripped_text(value) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
 def _row_to_job(row) -> JobRecord:
     approver_registered_date = row["approver_registered_date"]
     approver_idx = _optional_int(row["approver_idx"])
-    requester_userid = _decrypt_user_field(row["requester_userid"], aad="userid")
-    requester_username = _decrypt_user_field(row["requester_username"], aad="username")
     requester_email = str(row["requester_email"] or "")
-    approver_userid = _decrypt_user_field(row["approver_userid"], aad="userid") or None
-    approver_username = _decrypt_user_field(row["approver_username"], aad="username")
-    approver_name = (approver_username or approver_userid) if approver_idx is not None else None
+    users = _joined_user_fields(row, approver_idx=approver_idx)
+    requester_userid = users.requester_userid
+    approver_userid = users.approver_userid
+    approver_name = users.approver_name
     return JobRecord(
         idx=int(row["idx"]),
         srnum=str(row["srnum"]),
@@ -188,12 +222,7 @@ def _row_to_job(row) -> JobRecord:
         approver_idx=approver_idx,
         job_title=str(row["job_title"]),
         requester_idx=int(row["requester_idx"]),
-        requester_name=build_requester_display_name(
-            userid=requester_userid,
-            username=requester_username,
-            depart=str(row["requester_user_depart"] or ""),
-            requester_email=requester_email,
-        ),
+        requester_name=users.requester_name,
         requester_userid=requester_userid,
         requester_email=requester_email,
         requester_depart=str(row["requester_depart"]),
@@ -206,18 +235,10 @@ def _row_to_job(row) -> JobRecord:
         reject_reason=str(row["reject_reason"] or ""),
         drop_reason=str(row["drop_reason"] or ""),
         ai_audit_comment=str(row["ai_audit_comment"] or ""),
-        ai_audit_date=(
-            str(row["ai_audit_date"]).strip()
-            if row["ai_audit_date"] is not None and str(row["ai_audit_date"]).strip()
-            else None
-        ),
+        ai_audit_date=_optional_stripped_text(row["ai_audit_date"]),
         ai_audit_cnt=int(row["ai_audit_cnt"] if row["ai_audit_cnt"] is not None else 0),
         is_scheduled=bool(int(row["is_scheduled"] if row["is_scheduled"] is not None else 0)),
-        scheduled_at=(
-            str(row["scheduled_at"]).strip()
-            if row["scheduled_at"] is not None and str(row["scheduled_at"]).strip()
-            else None
-        ),
+        scheduled_at=_optional_stripped_text(row["scheduled_at"]),
         approver_name=approver_name,
         approver_userid=approver_userid,
     )
@@ -372,13 +393,90 @@ def map_pending_workflow_approval_jobs(
     return result
 
 
+# 작업 워크플로 패널(/api/jobs/workflow) 전용: 단계 표시에 쓰는 컬럼만 읽고
+# 처리완료/실패 시각은 jobs_result 를 LEFT JOIN 해 한 번에 가져온다(작업별 N+1 조회 제거).
+# job_content / ai_audit_comment / jobs_result.result 같은 본문 컬럼은 읽지 않는다.
+JOB_WORKFLOW_SELECT_COLUMNS = """
+    j.idx AS idx,
+    j.srnum AS srnum,
+    j.status_code AS status_code,
+    j.job_type AS job_type,
+    j.approver_registered_date AS approver_registered_date,
+    j.approver_idx AS approver_idx,
+    j.requester_idx AS requester_idx,
+    j.requester_email AS requester_email,
+    j.received_at AS received_at,
+    j.is_scheduled AS is_scheduled,
+    j.scheduled_at AS scheduled_at,
+    ru.userid AS requester_userid,
+    ru.username AS requester_username,
+    ru.depart AS requester_user_depart,
+    au.userid AS approver_userid,
+    au.username AS approver_username,
+    r.complete_date AS result_complete_date
+"""
+
+JOB_WORKFLOW_RESULT_JOIN_SQL = f"""
+    LEFT JOIN jobs_result r
+        ON j.status_code IN ({JOB_STATUS_COMPLETED_SUCCESS}, {JOB_STATUS_COMPLETED_FAILURE})
+       AND BTRIM(j.srnum) <> ''
+       AND r.srnum = BTRIM(j.srnum)
+"""
+
+
+@dataclass(frozen=True)
+class JobWorkflowRow:
+    idx: int
+    srnum: str
+    status_code: int
+    job_type: int
+    approver_registered_date: str | None
+    approver_idx: int | None
+    requester_idx: int
+    requester_name: str
+    requester_userid: str
+    received_at: str
+    is_scheduled: bool
+    scheduled_at: str | None
+    approver_name: str | None
+    approver_userid: str | None
+    # jobs_result.complete_date (처리완료/처리실패 작업만, 결과가 없으면 None)
+    result_complete_date: str | None
+
+
+def _row_to_job_workflow_row(row) -> JobWorkflowRow:
+    approver_registered_date = row["approver_registered_date"]
+    approver_idx = _optional_int(row["approver_idx"])
+    users = _joined_user_fields(row, approver_idx=approver_idx)
+    complete_date = row["result_complete_date"]
+    return JobWorkflowRow(
+        idx=int(row["idx"]),
+        srnum=str(row["srnum"]),
+        status_code=int(row["status_code"]),
+        job_type=int(row["job_type"] if row["job_type"] is not None else JOB_TYPE_AX_INFRA),
+        approver_registered_date=(
+            str(approver_registered_date) if approver_registered_date is not None else None
+        ),
+        approver_idx=approver_idx,
+        requester_idx=int(row["requester_idx"]),
+        requester_name=users.requester_name,
+        requester_userid=users.requester_userid,
+        received_at=str(row["received_at"]),
+        is_scheduled=bool(int(row["is_scheduled"] if row["is_scheduled"] is not None else 0)),
+        scheduled_at=_optional_stripped_text(row["scheduled_at"]),
+        approver_name=users.approver_name,
+        approver_userid=users.approver_userid,
+        result_complete_date=str(complete_date) if complete_date is not None else None,
+    )
+
+
 def list_jobs_for_workflow(
     database_path: str | Path,
     *,
     viewer_idx: int | None,
     viewer_role: int,
     exclude_job_type: int | None = None,
-) -> list[JobRecord]:
+) -> list[JobWorkflowRow]:
     clauses: list[str] = []
     params: list[object] = []
 
@@ -396,14 +494,15 @@ def list_jobs_for_workflow(
     with get_connection(database_path) as connection:
         rows = connection.execute(
             f"""
-            SELECT {JOB_SELECT_COLUMNS}
+            SELECT {JOB_WORKFLOW_SELECT_COLUMNS}
             {JOB_FROM_SQL}
+            {JOB_WORKFLOW_RESULT_JOIN_SQL}
             {where_sql}
             ORDER BY j.idx DESC
             """,
             params,
         ).fetchall()
-    return [_row_to_job(row) for row in rows]
+    return [_row_to_job_workflow_row(row) for row in rows]
 
 
 def create_job_from_intake(

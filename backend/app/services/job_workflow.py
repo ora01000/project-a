@@ -14,10 +14,9 @@ from backend.app.db.jobs import (
     JOB_STATUS_RECEIVED,
     JOB_STATUS_REJECTED,
     JOB_TYPE_SIGNUP,
-    JobRecord,
+    JobWorkflowRow,
     list_jobs_for_workflow,
 )
-from backend.app.db.jobs_result import JobResultRecord, get_job_result_by_srnum
 from backend.app.db.roles import is_admin_role
 
 
@@ -46,7 +45,7 @@ class JobWorkflowItem:
     schedule_waiting: bool = False
 
 
-def _should_show_agent_request_step(job: JobRecord) -> bool:
+def _should_show_agent_request_step(job: JobWorkflowRow) -> bool:
     if job.job_type == JOB_TYPE_SIGNUP:
         return False
     status = job.status_code
@@ -60,8 +59,7 @@ def _should_show_agent_request_step(job: JobRecord) -> bool:
 
 
 def build_job_workflow_steps(
-    job: JobRecord,
-    result: JobResultRecord | None,
+    job: JobWorkflowRow,
     *,
     approver_name: str = "",
     schedule_waiting: bool = False,
@@ -122,7 +120,7 @@ def build_job_workflow_steps(
             JobWorkflowStep(
                 status_code=JOB_STATUS_COMPLETED_SUCCESS,
                 label="처리완료",
-                timestamp=result.complete_date if result is not None else None,
+                timestamp=job.result_complete_date,
             )
         )
     elif status == JOB_STATUS_COMPLETED_FAILURE:
@@ -130,7 +128,7 @@ def build_job_workflow_steps(
             JobWorkflowStep(
                 status_code=JOB_STATUS_COMPLETED_FAILURE,
                 label="처리실패",
-                timestamp=result.complete_date if result is not None else None,
+                timestamp=job.result_complete_date,
             )
         )
     elif status == JOB_STATUS_CANCELLED:
@@ -165,15 +163,9 @@ def list_job_workflows(
     items: list[JobWorkflowItem] = []
     for job in jobs:
         approver_name = (job.approver_name or job.approver_userid or "").strip()
-
-        result: JobResultRecord | None = None
-        if job.status_code >= JOB_STATUS_COMPLETED_SUCCESS:
-            result = get_job_result_by_srnum(database_path, job.srnum)
-
         schedule_waiting = bool(job.is_scheduled) and job.idx in waiting_idxs
         steps = build_job_workflow_steps(
             job,
-            result,
             approver_name=approver_name,
             schedule_waiting=schedule_waiting,
         )
