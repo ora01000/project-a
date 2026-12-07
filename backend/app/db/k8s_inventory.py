@@ -349,7 +349,6 @@ def get_cluster_shape_analysis(
     keep = max(1, int(max_points))
 
     with get_connection(database_path) as connection:
-        ensure_infra_cluster_display_name_column(connection)
         row = connection.execute(
             f"""
             SELECT {_INFRA_CLUSTER_SELECT}
@@ -565,7 +564,6 @@ def _load_vsphere_info_map(
     """Return vsphere_idx -> (url, id, has_password)."""
     if not cluster_ids:
         return {}
-    ensure_vsphere_infra_info_table(connection)
     placeholders = ", ".join("?" for _ in cluster_ids)
     rows = connection.execute(
         f"""
@@ -595,7 +593,6 @@ def _upsert_vsphere_infra_info(
     vsphere_pw: str | None,
 ) -> None:
     """Insert or update credentials. ``vsphere_pw=None`` keeps the existing password."""
-    ensure_vsphere_infra_info_table(connection)
     existing = connection.execute(
         """
         SELECT vsphere_pw FROM vsphere_infra_info WHERE vsphere_idx = ?
@@ -631,7 +628,6 @@ def _upsert_vsphere_infra_info(
 
 
 def _delete_vsphere_infra_info(connection, vsphere_idx: int) -> None:
-    ensure_vsphere_infra_info_table(connection)
     connection.execute(
         "DELETE FROM vsphere_infra_info WHERE vsphere_idx = ?",
         (vsphere_idx,),
@@ -644,7 +640,6 @@ def get_vsphere_credentials(
 ) -> tuple[str, str, str] | None:
     """Return (url, account_id, password) for a vSphere infra_cluster idx."""
     with get_connection(database_path) as connection:
-        ensure_vsphere_infra_info_table(connection)
         row = connection.execute(
             """
             SELECT v.vsphere_url, v.vsphere_id, v.vsphere_pw, c.infra_type
@@ -1084,8 +1079,6 @@ def list_infra_clusters(
         return []
     placeholders = ", ".join("?" for _ in types)
     with get_connection(database_path) as connection:
-        ensure_vsphere_infra_info_table(connection)
-        ensure_infra_cluster_display_name_column(connection)
         rows = connection.execute(
             f"""
             SELECT {_INFRA_CLUSTER_SELECT}
@@ -1135,7 +1128,6 @@ def list_scheduled_k8s_clusters(database_path: str | Path) -> list[K8sClusterRec
     managed = tuple(sorted(COLLECTABLE_INFRA_TYPES))
     placeholders = ", ".join("?" for _ in managed)
     with get_connection(database_path) as connection:
-        ensure_infra_cluster_display_name_column(connection)
         rows = connection.execute(
             f"""
             SELECT {_INFRA_CLUSTER_SELECT}
@@ -1153,7 +1145,6 @@ def get_k8s_cluster(
     cluster_idx: int,
 ) -> K8sClusterRecord | None:
     with get_connection(database_path) as connection:
-        ensure_infra_cluster_display_name_column(connection)
         row = connection.execute(
             f"""
             SELECT {_INFRA_CLUSTER_SELECT}
@@ -1260,8 +1251,6 @@ def save_k8s_clusters(
     placeholders = ", ".join("?" for _ in managed_types)
 
     with get_connection(database_path) as connection:
-        ensure_vsphere_infra_info_table(connection)
-        ensure_infra_cluster_display_name_column(connection)
         existing_rows = connection.execute(
             f"""
             SELECT {_INFRA_CLUSTER_SELECT}

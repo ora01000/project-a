@@ -367,7 +367,6 @@ def _userid_lookup_clause(userid: str) -> tuple[str, tuple[object, ...]]:
 
 def list_users(database_path: str | Path, *, viewer_role: int | None = None) -> list[User]:
     with get_connection(database_path) as connection:
-        ensure_users_prod_columns(connection)
         rows = connection.execute(
             f"""
             {_USER_SELECT}
@@ -391,7 +390,6 @@ def list_admin_users(database_path: str | Path) -> list[User]:
 
 def get_user_by_idx(database_path: str | Path, idx: int) -> User | None:
     with get_connection(database_path) as connection:
-        ensure_users_prod_columns(connection)
         row = connection.execute(
             f"""
             {_USER_SELECT}
@@ -407,7 +405,6 @@ def get_user_by_idx(database_path: str | Path, idx: int) -> User | None:
 def get_user_by_userid(database_path: str | Path, userid: str) -> User | None:
     clause, params = _userid_lookup_clause(userid)
     with get_connection(database_path) as connection:
-        ensure_users_prod_columns(connection)
         row = connection.execute(
             f"""
             {_USER_SELECT}
@@ -427,7 +424,6 @@ def get_user_idx_by_userid(database_path: str | Path, userid: str) -> int | None
         return None
     clause, params = _userid_lookup_clause(normalized)
     with get_connection(database_path) as connection:
-        ensure_users_prod_columns(connection)
         row = connection.execute(
             f"SELECT idx FROM users WHERE {clause}",
             params,
@@ -444,7 +440,6 @@ def get_user_idx_by_email(database_path: str | Path, email: str) -> int | None:
         return None
     email_bidx = blind_index(normalized, kind="email")
     with get_connection(database_path) as connection:
-        ensure_users_prod_columns(connection)
         rows = connection.execute(
             f"""
             {_USER_SELECT}
@@ -492,7 +487,6 @@ def build_userid_username_map(database_path: str | Path) -> dict[str, str]:
 def build_idx_username_map(database_path: str | Path) -> dict[int, str]:
     """Map users.idx to display username (falls back to userid; hidden system users included)."""
     with get_connection(database_path) as connection:
-        ensure_users_prod_columns(connection)
         rows = connection.execute(
             "SELECT idx, userid, username FROM users"
         ).fetchall()
@@ -524,7 +518,6 @@ def authenticate_user(database_path: str | Path, userid: str, password: str) -> 
     """Local/seed login path. Production auth does not rely on stored password."""
     clause, params = _userid_lookup_clause(userid)
     with get_connection(database_path) as connection:
-        ensure_users_prod_columns(connection)
         row = connection.execute(
             f"""
             {_USER_SELECT}
@@ -569,7 +562,6 @@ def create_user(
         password=password,
     )
     with get_connection(database_path) as connection:
-        ensure_users_prod_columns(connection)
         cursor = connection.execute(
             """
             INSERT INTO users (
@@ -631,7 +623,6 @@ def update_user(
     # Keep existing password ciphertext when password is omitted.
     if next_password is None:
         with get_connection(database_path) as connection:
-            ensure_users_prod_columns(connection)
             row = connection.execute(
                 "SELECT password FROM users WHERE idx = ?",
                 (idx,),
@@ -648,7 +639,6 @@ def update_user(
         password=next_password or "",
     )
     with get_connection(database_path) as connection:
-        ensure_users_prod_columns(connection)
         connection.execute(
             """
             UPDATE users
@@ -692,7 +682,6 @@ def update_user_current_prod_mode(
     elif not existing.prod_auth:
         raise PermissionError("운영 플랫폼 관리 권한이 없습니다.")
     with get_connection(database_path) as connection:
-        ensure_users_prod_columns(connection)
         connection.execute(
             """
             UPDATE users
@@ -724,7 +713,6 @@ def update_user_theme_for_mode(
     theme = normalize_theme_id(theme_id)
     column = "theme_for_prod_mode" if mode == PROD_MODE_PROD else "theme_for_dev_mode"
     with get_connection(database_path) as connection:
-        ensure_users_prod_columns(connection)
         connection.execute(
             f"""
             UPDATE users
@@ -775,7 +763,6 @@ def record_user_login(database_path: str | Path, idx: int) -> tuple[str | None, 
     previous = existing.last_login
     login_at = now_job_datetime()
     with get_connection(database_path) as connection:
-        ensure_users_prod_columns(connection)
         connection.execute(
             """
             UPDATE users
@@ -826,7 +813,6 @@ def replace_whatap_event_subscribers(
             selected.add(userid[:50])
 
     with get_connection(database_path) as connection:
-        ensure_users_prod_columns(connection)
         connection.execute("UPDATE users SET whatap_event_sub = 0")
         for userid in sorted(selected):
             clause, params = _userid_lookup_clause(userid)

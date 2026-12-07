@@ -1057,7 +1057,6 @@ def _row_to_workflow(row) -> WorkflowRecord:
 
 def list_work_nodes(database_path: str | Path) -> list[WorkNodeRecord]:
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         rows = connection.execute(
             f"SELECT {_WORK_NODE_SELECT} FROM work_node ORDER BY create_date ASC, uuid ASC"
         ).fetchall()
@@ -1068,7 +1067,6 @@ def list_work_nodes_visible(database_path: str | Path, user_idx: int) -> list[Wo
     """Owned nodes, or nodes referenced by workflows the user can view."""
     uid = int(user_idx or 0)
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         owned_rows = connection.execute(
             f"""
             SELECT {_WORK_NODE_SELECT}
@@ -1094,7 +1092,6 @@ def list_work_nodes_visible(database_path: str | Path, user_idx: int) -> list[Wo
     missing = [key for key in referenced if key not in by_uuid]
     if missing:
         with get_connection(database_path) as connection:
-            ensure_workflow_tables(connection)
             for node_uuid in missing:
                 row = connection.execute(
                     f"SELECT {_WORK_NODE_SELECT} FROM work_node WHERE uuid = ?",
@@ -1110,7 +1107,6 @@ def get_work_node_by_uuid(database_path: str | Path, node_uuid: str) -> WorkNode
     if not key:
         return None
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         row = connection.execute(
             f"SELECT {_WORK_NODE_SELECT} FROM work_node WHERE uuid = ?",
             (key,),
@@ -1152,7 +1148,6 @@ def create_work_node(
     enabled = bool(cron)
     expr = validate_cron_expr(cron_expr or DEFAULT_WORK_NODE_CRON_EXPR)
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         if approver_idx is not None:
             next_approver_idx = max(int(approver_idx or 0), 0)
         else:
@@ -1244,7 +1239,6 @@ def update_work_node(
     else:
         next_crud = normalize_crud(crud)
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         if approver_idx is not None:
             next_approver_idx = max(int(approver_idx or 0), 0)
         elif approver_userid is not None:
@@ -1294,7 +1288,6 @@ def set_work_node_upload_path(
         return None
     path = (upload_path or "").strip()[:500]
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         connection.execute(
             "UPDATE work_node SET upload_path = ? WHERE uuid = ?",
             (path, existing.uuid),
@@ -1314,7 +1307,6 @@ def update_work_node_validation(
         return None
     validate_date = now_job_datetime() if test_result else ""
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         connection.execute(
             """
             UPDATE work_node
@@ -1331,7 +1323,6 @@ def delete_work_node(database_path: str | Path, node_uuid: str) -> bool:
     if not key:
         return False
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         connection.execute("DELETE FROM work_node_history WHERE uuid = ?", (key,))
         cursor = connection.execute("DELETE FROM work_node WHERE uuid = ?", (key,))
         return int(cursor.rowcount or 0) > 0
@@ -1339,7 +1330,6 @@ def delete_work_node(database_path: str | Path, node_uuid: str) -> bool:
 
 def list_workflows(database_path: str | Path) -> list[WorkflowRecord]:
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         rows = connection.execute(
             f"SELECT {_WORKFLOW_SELECT} FROM workflow ORDER BY create_date DESC, uuid DESC"
         ).fetchall()
@@ -1349,7 +1339,6 @@ def list_workflows(database_path: str | Path) -> list[WorkflowRecord]:
 def list_workflows_visible(database_path: str | Path, user_idx: int) -> list[WorkflowRecord]:
     uid = int(user_idx or 0)
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         rows = connection.execute(
             f"""
             SELECT {_WORKFLOW_SELECT}
@@ -1367,7 +1356,6 @@ def get_workflow_by_uuid(database_path: str | Path, workflow_uuid: str) -> Workf
     if not key:
         return None
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         row = connection.execute(
             f"SELECT {_WORKFLOW_SELECT} FROM workflow WHERE uuid = ?",
             (key,),
@@ -1400,7 +1388,6 @@ def create_workflow(
     workflow_text = normalize_workflow_document(workflow)
     merge_list = normalize_merge_work_result(merge_work_result)
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         row = connection.execute(
             f"""
             INSERT INTO workflow (
@@ -1460,7 +1447,6 @@ def update_workflow(
         else normalize_merge_work_result(merge_work_result)
     )
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         connection.execute(
             """
             UPDATE workflow
@@ -1484,7 +1470,6 @@ def update_workflow(
 
 def list_scheduled_workflows(database_path: str | Path) -> list[WorkflowRecord]:
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         rows = connection.execute(
             f"""
             SELECT {_WORKFLOW_SELECT}
@@ -1505,7 +1490,6 @@ def set_workflow_distribute(
     if existing is None:
         return None
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         connection.execute(
             "UPDATE workflow SET distribute = ? WHERE uuid = ?",
             (bool(distribute), existing.uuid),
@@ -1519,7 +1503,6 @@ def disable_workflow_cron(database_path: str | Path, workflow_uuid: str) -> Work
     if existing is None:
         return None
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         connection.execute(
             "UPDATE workflow SET cron = 0 WHERE uuid = ?",
             (existing.uuid,),
@@ -1604,7 +1587,6 @@ def delete_workflow(database_path: str | Path, workflow_uuid: str) -> bool:
     if not key:
         return False
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         # Drop node-run rows that belong to this workflow's history first.
         connection.execute(
             """
@@ -1626,7 +1608,6 @@ def mark_workflow_run_started(database_path: str | Path, workflow_uuid: str) -> 
         return None
     started = now_job_datetime()
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         connection.execute(
             """
             UPDATE workflow
@@ -1649,7 +1630,6 @@ def mark_workflow_run_finished(
         return None
     ended = now_job_datetime()
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         # success is recorded in workflow_history by the runner, not on workflow.
         _ = success
         connection.execute(
@@ -1669,7 +1649,6 @@ def mark_work_node_run_started(database_path: str | Path, node_uuid: str) -> Wor
         return None
     started = now_job_datetime()
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         connection.execute(
             """
             UPDATE work_node
@@ -1692,7 +1671,6 @@ def set_work_node_schedule_wait(
     if existing is None:
         return None
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         connection.execute(
             """
             UPDATE work_node
@@ -1717,7 +1695,6 @@ def mark_work_node_run_finished(
     ended = now_job_datetime()
     reason = (fail_reason or "").strip()[:200] if not success else ""
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         connection.execute(
             """
             UPDATE work_node
@@ -1779,7 +1756,6 @@ def insert_workflow_history(
     if executor_idx <= 0:
         executor_idx = 1
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         row = connection.execute(
             f"""
             INSERT INTO workflow_history (
@@ -1807,7 +1783,6 @@ def get_workflow_run_stats(
     if not key:
         return WorkflowRunStats()
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         row = connection.execute(
             """
             SELECT
@@ -1863,7 +1838,6 @@ def list_workflow_history(
     if not key:
         return []
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         rows = connection.execute(
             f"""
             SELECT {_WORKFLOW_HISTORY_SELECT}
@@ -1881,7 +1855,6 @@ def get_workflow_history_by_idx(
     history_idx: int,
 ) -> WorkflowHistoryRecord | None:
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         row = connection.execute(
             f"""
             SELECT {_WORKFLOW_HISTORY_SELECT}
@@ -1905,7 +1878,6 @@ def finish_workflow_history(
     if idx <= 0:
         return None
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         row = connection.execute(
             f"""
             UPDATE workflow_history
@@ -1927,7 +1899,6 @@ def get_open_workflow_history(
     if not key:
         return None
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         row = connection.execute(
             f"""
             SELECT {_WORKFLOW_HISTORY_SELECT}
@@ -1987,7 +1958,6 @@ def insert_work_node_history(
         raise ValueError("workflow_history_idx가 올바르지 않습니다.")
     executor_idx = int(user_idx or 0) or 1
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         row = connection.execute(
             f"""
             INSERT INTO work_node_history (
@@ -2018,7 +1988,6 @@ def finish_work_node_history(
     if idx <= 0:
         return None
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         row = connection.execute(
             f"""
             UPDATE work_node_history
@@ -2036,7 +2005,6 @@ def get_work_node_history_by_idx(
     history_idx: int,
 ) -> WorkNodeHistoryRecord | None:
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         row = connection.execute(
             f"""
             SELECT {_WORK_NODE_HISTORY_SELECT}
@@ -2058,7 +2026,6 @@ def list_work_node_history(
     if not key:
         return []
     with get_connection(database_path) as connection:
-        ensure_workflow_tables(connection)
         if workflow_history_idx is not None and int(workflow_history_idx) > 0:
             rows = connection.execute(
                 f"""

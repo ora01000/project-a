@@ -96,7 +96,6 @@ def sanitize_template_name(raw: str) -> str:
 
 def list_workflow_templates(database_path: str | Path) -> list[WorkflowTemplateRecord]:
     with get_connection(database_path) as connection:
-        ensure_workflow_template_table(connection)
         rows = connection.execute(
             f"""
             SELECT {_SELECT}
@@ -111,7 +110,6 @@ def get_workflow_template_by_idx(
     database_path: str | Path, idx: int
 ) -> WorkflowTemplateRecord | None:
     with get_connection(database_path) as connection:
-        ensure_workflow_template_table(connection)
         row = connection.execute(
             f"""
             SELECT {_SELECT}
@@ -130,7 +128,6 @@ def get_workflow_template_by_name(
     if not key:
         return None
     with get_connection(database_path) as connection:
-        ensure_workflow_template_table(connection)
         row = connection.execute(
             f"""
             SELECT {_SELECT}
@@ -150,7 +147,6 @@ def get_workflow_template_by_filename(
     except ValueError:
         return None
     with get_connection(database_path) as connection:
-        ensure_workflow_template_table(connection)
         row = connection.execute(
             f"""
             SELECT {_SELECT}
@@ -186,7 +182,6 @@ def create_workflow_template(
         raise ValueError(f"이미 존재하는 파일명입니다: {filename}")
 
     with get_connection(database_path) as connection:
-        ensure_workflow_template_table(connection)
         existing_name = connection.execute(
             "SELECT idx FROM workflow_template WHERE template_name = ?",
             (name,),
@@ -215,7 +210,6 @@ def create_workflow_template(
         target.write_text(body, encoding="utf-8")
     except OSError as exc:
         with get_connection(database_path) as connection:
-            ensure_workflow_template_table(connection)
             connection.execute("DELETE FROM workflow_template WHERE idx = ?", (idx,))
         raise ValueError(f"템플릿 파일 저장에 실패했습니다: {exc}") from exc
 
@@ -284,7 +278,6 @@ def update_workflow_template(
         raise ValueError(f"템플릿 파일 저장에 실패했습니다: {exc}") from exc
 
     with get_connection(database_path) as connection:
-        ensure_workflow_template_table(connection)
         connection.execute(
             """
             UPDATE workflow_template
@@ -322,7 +315,6 @@ def sync_disk_templates_to_db(database_path: str | Path) -> int:
             # File already on disk — insert DB row only (avoid recreate write collision).
             stamp = now_job_datetime()
             with get_connection(database_path) as connection:
-                ensure_workflow_template_table(connection)
                 connection.execute(
                     """
                     INSERT INTO workflow_template (

@@ -33,7 +33,6 @@ def ensure_jobs_scheduled_table(connection) -> None:
 
 
 def enqueue_scheduled_job(connection, job_idx: int) -> None:
-    ensure_jobs_scheduled_table(connection)
     connection.execute(
         """
         INSERT INTO jobs_scheduled (job_idx)
@@ -45,7 +44,6 @@ def enqueue_scheduled_job(connection, job_idx: int) -> None:
 
 
 def dequeue_scheduled_job(connection, job_idx: int) -> None:
-    ensure_jobs_scheduled_table(connection)
     connection.execute(
         "DELETE FROM jobs_scheduled WHERE job_idx = ?",
         (job_idx,),
@@ -54,7 +52,6 @@ def dequeue_scheduled_job(connection, job_idx: int) -> None:
 
 def list_scheduled_job_idxs(database_path: str | Path) -> set[int]:
     with get_connection(database_path) as connection:
-        ensure_jobs_scheduled_table(connection)
         rows = connection.execute("SELECT job_idx FROM jobs_scheduled").fetchall()
     return {int(row["job_idx"]) for row in rows}
 
@@ -66,7 +63,6 @@ def release_due_scheduled_jobs(database_path: str | Path) -> list[int]:
     """
     now = now_job_datetime()
     with get_connection(database_path) as connection:
-        ensure_jobs_scheduled_table(connection)
         rows = connection.execute(
             """
             SELECT js.job_idx AS job_idx

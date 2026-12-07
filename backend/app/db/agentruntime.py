@@ -359,7 +359,6 @@ def list_agentruntime_records(
 ) -> list[StoredAgentRuntime]:
     active_type = resolve_active_agentruntime_type(runtime_mode)
     with get_connection(database_path) as connection:
-        ensure_agentruntime_is_prod_column(connection)
         if is_prod is None:
             rows = connection.execute(
                 f"""
@@ -383,7 +382,6 @@ def list_agentruntime_records(
 
 def get_agentruntime_by_idx(database_path: str | Path, idx: int) -> StoredAgentRuntime | None:
     with get_connection(database_path) as connection:
-        ensure_agentruntime_is_prod_column(connection)
         row = connection.execute(
             f"""
             {_AGENTRUNTIME_SELECT}
@@ -409,7 +407,6 @@ def _get_agentruntime_by_column(
         raise ValueError(f"unsupported agentruntime lookup column: {column}")
     active_type = resolve_active_agentruntime_type(runtime_mode)
     with get_connection(database_path) as connection:
-        ensure_agentruntime_is_prod_column(connection)
         if is_prod is None:
             row = connection.execute(
                 f"""
@@ -490,7 +487,6 @@ def insert_agentruntime_records(
 ) -> int:
     if not rows:
         return 0
-    ensure_agentruntime_is_prod_column(connection)
     rows_with_prod = [{**row, "is_prod": row.get("is_prod", PROD_MODE_DEV)} for row in rows]
     connection.executemany(
         """
@@ -536,7 +532,6 @@ def create_agentruntime_record(
         else is_orchestrator
     )
     with get_connection(database_path) as connection:
-        ensure_agentruntime_is_prod_column(connection)
         cursor = connection.execute(
             """
             INSERT INTO agentruntime (
@@ -585,7 +580,6 @@ def update_agentruntime_record(
         return None
     next_is_prod = existing.is_prod if is_prod is None else normalize_prod_mode(is_prod)
     with get_connection(database_path) as connection:
-        ensure_agentruntime_is_prod_column(connection)
         connection.execute(
             """
             UPDATE agentruntime
@@ -613,7 +607,6 @@ def update_agentruntime_record(
 
 def delete_agentruntime_record(database_path: str | Path, idx: int) -> bool:
     with get_connection(database_path) as connection:
-        ensure_agentruntime_is_prod_column(connection)
         cursor = connection.execute("DELETE FROM agentruntime WHERE idx = ?", (idx,))
         connection.commit()
         return cursor.rowcount > 0

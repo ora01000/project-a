@@ -223,15 +223,8 @@ def _row_to_job(row) -> JobRecord:
     )
 
 
-def _ensure_jobs_schedule_schema(connection) -> None:
-    from backend.app.db.jobs_scheduled import ensure_jobs_scheduled_table
-
-    ensure_jobs_scheduled_table(connection)
-
-
 def get_job_by_idx(database_path: str | Path, idx: int) -> JobRecord | None:
     with get_connection(database_path) as connection:
-        _ensure_jobs_schedule_schema(connection)
         row = connection.execute(
             f"""
             SELECT {JOB_SELECT_COLUMNS}
@@ -302,7 +295,6 @@ def list_jobs(
 
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     with get_connection(database_path) as connection:
-        _ensure_jobs_schedule_schema(connection)
         rows = connection.execute(
             f"""
             SELECT {JOB_SELECT_COLUMNS}
@@ -324,7 +316,6 @@ def find_pending_workflow_approval_job(
     if len(prefix) <= len("workflow:"):
         return None
     with get_connection(database_path) as connection:
-        _ensure_jobs_schedule_schema(connection)
         row = connection.execute(
             f"""
             SELECT {JOB_SELECT_COLUMNS}
@@ -350,7 +341,6 @@ def map_pending_workflow_approval_jobs(
 ) -> dict[str, JobRecord]:
     """workflow_uuid(lower) → latest pending HITL approval job."""
     with get_connection(database_path) as connection:
-        _ensure_jobs_schedule_schema(connection)
         rows = connection.execute(
             f"""
             SELECT {JOB_SELECT_COLUMNS}
@@ -404,7 +394,6 @@ def list_jobs_for_workflow(
 
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     with get_connection(database_path) as connection:
-        _ensure_jobs_schedule_schema(connection)
         rows = connection.execute(
             f"""
             SELECT {JOB_SELECT_COLUMNS}
@@ -741,7 +730,6 @@ def direct_approve_job(
         status_code=target_status,
     )
     with get_connection(database_path) as connection:
-        _ensure_jobs_schedule_schema(connection)
         connection.execute(
             """
             UPDATE jobs
@@ -802,7 +790,6 @@ def approve_assigned_job(
         normalized_scheduled_at = normalize_job_datetime(scheduled_at.strip())
 
     with get_connection(database_path) as connection:
-        _ensure_jobs_schedule_schema(connection)
         cursor = connection.execute(
             """
             UPDATE jobs

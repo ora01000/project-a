@@ -83,7 +83,6 @@ def _row_to_mynote(row) -> MyNoteRecord:
 
 def list_mynotes(database_path: str | Path, *, user_idx: int) -> list[MyNoteRecord]:
     with get_connection(database_path) as connection:
-        ensure_mynote_name_column_width(connection)
         rows = connection.execute(
             """
             SELECT idx, user_idx, note_name, create_date, origin_file, last_update
@@ -146,7 +145,6 @@ def create_mynote(
             file_path.write_text("", encoding="utf-8")
 
     with get_connection(database_path) as connection:
-        ensure_mynote_name_column_width(connection)
         cursor = connection.execute(
             """
             INSERT INTO mynotes (user_idx, note_name, create_date, origin_file, last_update)
@@ -186,7 +184,6 @@ def update_mynote_name(
 
     last_update = now_job_datetime()
     with get_connection(database_path) as connection:
-        ensure_mynote_name_column_width(connection)
         cursor = connection.execute(
             """
             UPDATE mynotes

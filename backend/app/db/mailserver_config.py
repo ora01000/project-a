@@ -146,7 +146,6 @@ _SELECT_COLUMNS = """
 
 def get_mailserver_config(database_path: str | Path) -> MailserverConfigRow | None:
     with get_connection(database_path) as connection:
-        ensure_mailserver_config_table(connection)
         row = connection.execute(
             f"""
             SELECT {_SELECT_COLUMNS}
@@ -183,7 +182,6 @@ def save_mailserver_config(
 ) -> MailserverConfigRow:
     """Upsert singleton config. ``smtp_password=None`` or empty keeps existing password."""
     with get_connection(database_path) as connection:
-        ensure_mailserver_config_table(connection)
         existing = connection.execute(
             """
             SELECT idx, smtp_password FROM mailserver_config ORDER BY idx ASC LIMIT 1

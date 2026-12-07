@@ -101,17 +101,11 @@ def init_database(database_path: str | Path | None = None) -> Path:
             connection.execute(
                 "ALTER TABLE jobs ALTER COLUMN message_id TYPE VARCHAR(120)"
             )
-            from backend.app.db.jobs_scheduled import ensure_jobs_scheduled_table
-            from backend.app.db.prompt_offer import (
-                ensure_prompt_offer_table,
-                seed_prompt_offers_if_empty,
-            )
-            from backend.app.db.received_mail import ensure_received_mail_table
+            from backend.app.db.prompt_offer import seed_prompt_offers_if_empty
+            from backend.app.db.schema_migrations import apply_schema_migrations
 
-            ensure_jobs_scheduled_table(connection)
-            # Once per process boot under advisory_lock — never from mail/job poll paths.
-            ensure_received_mail_table(connection)
-            ensure_prompt_offer_table(connection)
+            # Once per process boot under advisory_lock — never from request/poll paths.
+            apply_schema_migrations(connection)
             seed_prompt_offers_if_empty(connection)
             seed_initial_users(connection)
             # Hidden system users (auto_approve / whatap / external) for jobs.*_idx.

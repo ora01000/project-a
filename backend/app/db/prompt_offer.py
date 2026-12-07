@@ -49,7 +49,6 @@ def seed_prompt_offers_if_empty(connection) -> None:
 def list_prompt_offers(database_path: str | Path) -> list[PromptOffer]:
     with get_connection(database_path) as connection:
         # Safe for processes started before schema was added; seed only if empty.
-        ensure_prompt_offer_table(connection)
         seed_prompt_offers_if_empty(connection)
         rows = connection.execute(
             "SELECT idx, prompt FROM prompt_offer ORDER BY idx ASC"
