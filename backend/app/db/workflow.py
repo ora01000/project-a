@@ -2061,3 +2061,219 @@ def find_workflow_uuid_for_work_node(
         if key in {u.lower() for u in work_uuids_from_expression(wf.workflow)}:
             return wf.uuid
     return ""
+
+
+def is_workflow_history_open(database_path: str | Path, history_idx: int) -> bool:
+    """True while the ``workflow_history`` row of a run has no ``end_date``.
+
+    Runners poll this so a stop recorded by any pod (force stop, node stop)
+    reaches a run executing in another backend process.
+    """
+    idx = int(history_idx or 0)
+    if idx <= 0:
+        return True
+    with get_connection(database_path) as connection:
+        row = connection.execute(
+            "SELECT end_date FROM workflow_history WHERE idx = ?",
+            (idx,),
+        ).fetchone()
+    if row is None:
+        return False
+    return not str(_column_value(row, "end_date") or "").strip()
+
+
+WORKFLOW_FORCE_STOP_JOB_REASON = "작업 워크플로우 강제 종료로 승인 요청이 취소되었습니다."
+
+
+@dataclass(frozen=True)
+class WorkflowForceStopOutcome:
+    workflow_uuid: str
+    end_date: str
+    workflow_history_idxs: tuple[int, ...]
+    workflow_history_user_idxs: tuple[int, ...]
+    work_node_history_idxs: tuple[int, ...]
+    stopped_work_uuids: tuple[str, ...]
+    cancelled_job_idxs: tuple[int, ...]
+
+
+def _is_run_open(start: str, end: str) -> bool:
+    start = (start or "").strip()
+    end = (end or "").strip()
+    return bool(start) and (not end or start > end)
+
+
+def cancel_pending_workflow_approval_jobs(
+    connection,
+    workflow_uuid: str,
+    *,
+    reason: str = WORKFLOW_FORCE_STOP_JOB_REASON,
+) -> list[int]:
+    """Cancel open HITL approval jobs (status 0/1) of a workflow on ``connection``."""
+    from backend.app.db.jobs import (
+        JOB_STATUS_APPROVER_ASSIGNED,
+        JOB_STATUS_CANCELLED,
+        JOB_STATUS_RECEIVED,
+        JOB_TYPE_WORKFLOW,
+    )
+
+    prefix = f"workflow:{(workflow_uuid or '').strip().lower()}:"
+    if len(prefix) <= len("workflow:") + 1:
+        return []
+    rows = connection.execute(
+        """
+        UPDATE jobs
+        SET status_code = ?, drop_reason = ?
+        WHERE job_type = ?
+          AND status_code IN (?, ?)
+          AND lower(message_id) LIKE ?
+        RETURNING idx
+        """,
+        (
+            JOB_STATUS_CANCELLED,
+            (reason or WORKFLOW_FORCE_STOP_JOB_REASON).strip()[:200],
+            JOB_TYPE_WORKFLOW,
+            JOB_STATUS_RECEIVED,
+            JOB_STATUS_APPROVER_ASSIGNED,
+            f"{prefix}%",
+        ),
+    ).fetchall()
+    return [int(_column_value(row, "idx")) for row in rows]
+
+
+def cancel_workflow_approval_jobs(
+    database_path: str | Path,
+    workflow_uuid: str,
+    *,
+    reason: str = WORKFLOW_FORCE_STOP_JOB_REASON,
+) -> list[int]:
+    with get_connection(database_path) as connection:
+        return cancel_pending_workflow_approval_jobs(connection, workflow_uuid, reason=reason)
+
+
+def force_stop_workflow_run(
+    database_path: str | Path,
+    workflow_uuid: str,
+    *,
+    fail_reason: str,
+) -> WorkflowForceStopOutcome:
+    """Close every open record of a running workflow in one transaction.
+
+    The workflow row is locked (``FOR UPDATE``) so two stop requests, or a stop
+    racing a run start, serialize. Within the same commit this:
+
+    - fails the run's still-open ``work_node_history`` rows,
+    - fails the open ``workflow_history`` row(s),
+    - marks in-progress work nodes of the workflow as failed,
+    - sets ``workflow.last_end_date``,
+    - cancels pending HITL approval jobs so they can no longer resume the run.
+
+    Raises ``ValueError`` when the workflow is missing or not running.
+    """
+    key = (workflow_uuid or "").strip()
+    reason = (fail_reason or "").strip()[:200]
+    with get_connection(database_path) as connection:
+        row = connection.execute(
+            """
+            SELECT uuid, workflow, last_start_date, last_end_date
+            FROM workflow
+            WHERE uuid = ?
+            FOR UPDATE
+            """,
+            (key,),
+        ).fetchone()
+        if row is None:
+            raise ValueError("작업 워크플로우를 찾을 수 없습니다.")
+        wf_uuid = str(_column_value(row, "uuid"))
+        if not _is_run_open(
+            str(_column_value(row, "last_start_date") or ""),
+            str(_column_value(row, "last_end_date") or ""),
+        ):
+            raise ValueError("실행 중인 작업 워크플로우가 아닙니다.")
+        ended = now_job_datetime()
+
+        wnh_rows = connection.execute(
+            """
+            UPDATE work_node_history
+            SET end_date = ?, success = 0
+            WHERE btrim(COALESCE(end_date, '')) = ''
+              AND workflow_history_idx IN (
+                  SELECT idx FROM workflow_history
+                  WHERE uuid = ? AND btrim(COALESCE(end_date, '')) = ''
+              )
+            RETURNING idx
+            """,
+            (ended, wf_uuid),
+        ).fetchall()
+        wh_rows = connection.execute(
+            """
+            UPDATE workflow_history
+            SET end_date = ?, success = 0
+            WHERE uuid = ? AND btrim(COALESCE(end_date, '')) = ''
+            RETURNING idx, user_idx
+            """,
+            (ended, wf_uuid),
+        ).fetchall()
+
+        stopped_nodes: list[str] = []
+        node_uuids = sorted(
+            {u.lower() for u in work_uuids_from_expression(str(_column_value(row, "workflow") or ""))}
+        )
+        if node_uuids:
+            placeholders = ", ".join("?" for _ in node_uuids)
+            node_rows = connection.execute(
+                f"""
+                UPDATE work_node
+                SET last_end_date = ?, last_success = 0, last_fail_reason = ?, schedule_wait = 0
+                WHERE lower(uuid) IN ({placeholders})
+                  AND btrim(COALESCE(last_start_date, '')) <> ''
+                  AND (
+                      btrim(COALESCE(last_end_date, '')) = ''
+                      OR last_start_date > last_end_date
+                  )
+                RETURNING uuid
+                """,
+                (ended, reason, *node_uuids),
+            ).fetchall()
+            stopped_nodes = [str(_column_value(r, "uuid")) for r in node_rows]
+
+        connection.execute(
+            "UPDATE workflow SET last_end_date = ? WHERE uuid = ?",
+            (ended, wf_uuid),
+        )
+        cancelled = cancel_pending_workflow_approval_jobs(connection, wf_uuid)
+
+    return WorkflowForceStopOutcome(
+        workflow_uuid=wf_uuid,
+        end_date=ended,
+        workflow_history_idxs=tuple(int(_column_value(r, "idx")) for r in wh_rows),
+        workflow_history_user_idxs=tuple(
+            int(_column_value(r, "user_idx", 1) or 1) for r in wh_rows
+        ),
+        work_node_history_idxs=tuple(int(_column_value(r, "idx")) for r in wnh_rows),
+        stopped_work_uuids=tuple(stopped_nodes),
+        cancelled_job_idxs=tuple(cancelled),
+    )
+
+
+def close_open_work_node_history_for_run(
+    database_path: str | Path,
+    workflow_history_idx: int,
+    *,
+    end_date: str,
+    success: bool = False,
+) -> list[int]:
+    """Close every still-open ``work_node_history`` row of one workflow run."""
+    idx = int(workflow_history_idx or 0)
+    if idx <= 0:
+        return []
+    with get_connection(database_path) as connection:
+        rows = connection.execute(
+            """
+            UPDATE work_node_history
+            SET end_date = ?, success = ?
+            WHERE workflow_history_idx = ? AND btrim(COALESCE(end_date, '')) = ''
+            RETURNING idx
+            """,
+            ((end_date or "").strip(), 1 if success else 0, idx),
+        ).fetchall()
+    return [int(_column_value(row, "idx")) for row in rows]

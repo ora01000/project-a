@@ -29,8 +29,13 @@ from backend.app.db.jobs import (
 )
 from backend.app.db.users import User, get_user_by_idx, get_user_by_userid
 from backend.app.db.workflow import (
+    WorkflowForceStopOutcome,
     WorkNodeRecord,
     WorkflowRecord,
+    cancel_workflow_approval_jobs,
+    close_open_work_node_history_for_run,
+    force_stop_workflow_run,
+    is_workflow_history_open,
     finish_work_node_history,
     finish_workflow_history,
     get_open_workflow_history,
@@ -106,6 +111,98 @@ def is_work_node_stop_requested(workflow_uuid: str, work_uuid: str) -> bool:
 def _raise_if_work_node_stopped(workflow_uuid: str, work_uuid: str) -> None:
     if is_work_node_stop_requested(workflow_uuid, work_uuid):
         raise WorkflowStopRequested(work_uuid)
+
+
+FORCE_STOP_REASON = "사용자에 의해 강제 종료되었습니다."
+# How often a running agent invoke re-checks the DB for a stop recorded by another pod.
+_DB_STOP_POLL_EVERY = 4  # × 0.5s
+_SCHEDULE_WAIT_POLL_SECONDS = 5.0
+
+
+def _is_run_cancelled(
+    database_path: Path | str,
+    workflow_uuid: str,
+    workflow_history_idx: int,
+) -> bool:
+    """True once this run's ``workflow_history`` row was closed by someone else.
+
+    The in-memory stop flag only reaches runners in the same process; backend-api
+    runs several replicas and cron runs live in the worker, so the DB is the
+    shared signal. A transient DB error never cancels a run.
+    """
+    try:
+        if int(workflow_history_idx or 0) > 0:
+            return not is_workflow_history_open(database_path, int(workflow_history_idx))
+        workflow = get_workflow_by_uuid(database_path, workflow_uuid)
+        if workflow is None:
+            return True
+        return not _is_workflow_run_in_progress(workflow)
+    except Exception:
+        logger.exception(
+            "workflow stop check failed uuid=%s history=%s", workflow_uuid, workflow_history_idx
+        )
+        return False
+
+
+def _raise_if_run_stopped(
+    database_path: Path | str,
+    workflow_uuid: str,
+    work_uuid: str,
+    workflow_history_idx: int,
+) -> None:
+    _raise_if_work_node_stopped(workflow_uuid, work_uuid)
+    if _is_run_cancelled(database_path, workflow_uuid, workflow_history_idx):
+        raise WorkflowStopRequested(work_uuid)
+
+
+def _close_cancelled_run_leftovers(
+    database_path: Path | str,
+    *,
+    workflow_uuid: str,
+    workflow_history_idx: int,
+) -> None:
+    """Undo rows a runner wrote after a stop was committed (lost race)."""
+    try:
+        close_open_work_node_history_for_run(
+            database_path,
+            int(workflow_history_idx or 0),
+            end_date=now_job_datetime(),
+            success=False,
+        )
+        cancelled = cancel_workflow_approval_jobs(database_path, workflow_uuid)
+        if cancelled:
+            logger.info(
+                "workflow stopped: cancelled late approval jobs uuid=%s jobs=%s",
+                workflow_uuid,
+                cancelled,
+            )
+    except Exception:
+        logger.exception("failed to clean up stopped workflow run uuid=%s", workflow_uuid)
+
+
+def _stopped_run_result(
+    database_path: Path | str,
+    *,
+    workflow: WorkflowRecord,
+    steps: list[WorkflowRunStep],
+    workflow_history_idx: int,
+) -> WorkflowRunResult:
+    """Result for a run that noticed (between steps) it was stopped elsewhere."""
+    clear_work_node_stop(workflow.uuid)
+    _close_cancelled_run_leftovers(
+        database_path,
+        workflow_uuid=workflow.uuid,
+        workflow_history_idx=workflow_history_idx,
+    )
+    steps.append(
+        WorkflowRunStep(kind="end", label="중지", status="failed", detail=USER_STOP_REASON)
+    )
+    return WorkflowRunResult(
+        status="failed",
+        message=USER_STOP_REASON,
+        workflow=get_workflow_by_uuid(database_path, workflow.uuid) or workflow,
+        steps=steps,
+    )
 
 
 def _parse_work_report_addresses(work_report: str) -> list[str]:
@@ -746,6 +843,7 @@ async def _await_work_node_schedule_if_needed(
     node: WorkNodeRecord,
     *,
     workflow_uuid: str = "",
+    workflow_history_idx: int = 0,
 ) -> None:
     """Block until the one-shot clock time when ``node.cron`` is enabled.
 
@@ -767,7 +865,9 @@ async def _await_work_node_schedule_if_needed(
     try:
         while True:
             if workflow_uuid:
-                _raise_if_work_node_stopped(workflow_uuid, node.uuid)
+                _raise_if_run_stopped(
+                    database_path, workflow_uuid, node.uuid, workflow_history_idx
+                )
             now = now_display_datetime()
             minute_now = now.astimezone(DISPLAY_TIMEZONE).replace(second=0, microsecond=0)
             if cron_matches_minute(expr, minute_now):
@@ -784,7 +884,7 @@ async def _await_work_node_schedule_if_needed(
             delay = (nxt - now).total_seconds()
             if delay <= 0:
                 return
-            await asyncio.sleep(min(delay, 30.0))
+            await asyncio.sleep(min(delay, _SCHEDULE_WAIT_POLL_SECONDS))
     finally:
         set_work_node_schedule_wait(database_path, node.uuid, waiting=False)
 
@@ -872,6 +972,7 @@ async def _invoke_work_node(
     message: str,
     workflow_uuid: str = "",
     is_prod: int | None = None,
+    workflow_history_idx: int = 0,
 ) -> str:
     agent_id = _resolve_invoke_agent_id(database_path, node.target_agent)
     invoke_coro = agent_runtime.invoke(
@@ -889,8 +990,15 @@ async def _invoke_work_node(
         else:
             task = asyncio.ensure_future(invoke_coro)
             try:
+                ticks = 0
                 while not task.done():
-                    _raise_if_work_node_stopped(workflow_uuid, node.uuid)
+                    if ticks % _DB_STOP_POLL_EVERY == 0:
+                        _raise_if_run_stopped(
+                            database_path, workflow_uuid, node.uuid, workflow_history_idx
+                        )
+                    else:
+                        _raise_if_work_node_stopped(workflow_uuid, node.uuid)
+                    ticks += 1
                     done, _ = await asyncio.wait({task}, timeout=0.5)
                     if done:
                         break
@@ -927,7 +1035,9 @@ async def _invoke_work_node(
             )
             raise ValueError(reason)
         if workflow_uuid:
-            _raise_if_work_node_stopped(workflow_uuid, node.uuid)
+            _raise_if_run_stopped(
+                database_path, workflow_uuid, node.uuid, workflow_history_idx
+            )
         _safe_log_work_node(
             database_path,
             node,
@@ -1270,6 +1380,10 @@ async def _notify_hitl_approval(
             job_type=JOB_TYPE_WORKFLOW,
         ),
     )
+    if _is_run_cancelled(database_path, workflow.uuid, workflow_history_idx):
+        # Stopped while the approval job was being created: the stop's cancel
+        # already ran, so cancel this late job too and skip notifying.
+        raise WorkflowStopRequested(hitl_work_uuid or "")
     try:
         assign_job_approver(database_path, job.idx, approver_idx=int(approver.idx))
     except ValueError as exc:
@@ -1403,27 +1517,51 @@ def _record_workflow_history_on_end(
             end_date=finished.last_end_date,
             success=success,
         )
-        executor_idx = int(history.user_idx if history is not None else user_idx) or 1
-        userid = resolve_workflow_history_userid(database_path, executor_idx)
+    except Exception:
+        logger.exception("failed to finish workflow_history uuid=%s", workflow_uuid)
+        return
+    _snapshot_workflow_history_result(
+        database_path,
+        workflow=finished,
+        tokens=tokens,
+        workflow_history_idx=history_idx,
+        user_idx=int(history.user_idx if history is not None else user_idx) or 1,
+    )
+
+
+def _snapshot_workflow_history_result(
+    database_path: Path | str,
+    *,
+    workflow: WorkflowRecord,
+    tokens: list[FlowToken],
+    workflow_history_idx: int,
+    user_idx: int,
+) -> None:
+    """Write the run's merged/last result file next to its ``workflow_history`` row."""
+    history_idx = int(workflow_history_idx or 0)
+    if history_idx <= 0:
+        return
+    try:
+        userid = resolve_workflow_history_userid(database_path, int(user_idx or 1) or 1)
         content = _merged_run_result_content(
             database_path,
-            workflow=finished,
+            workflow=workflow,
             workflow_history_idx=history_idx,
         ) or _last_run_result_content(
             database_path,
             tokens,
-            workflow_uuid=finished.uuid,
+            workflow_uuid=workflow.uuid,
             workflow_history_idx=history_idx,
         )
         if content:
             write_workflow_history_result(
-                finished.uuid,
+                workflow.uuid,
                 history_idx,
                 userid=userid,
                 content=content,
             )
     except Exception:
-        logger.exception("failed to finish workflow_history uuid=%s", workflow_uuid)
+        logger.exception("failed to write workflow_history result uuid=%s", workflow.uuid)
 
 
 def _finish_workflow_with_history(
@@ -1436,7 +1574,19 @@ def _finish_workflow_with_history(
     workflow_history_idx: int = 0,
     user_idx: int | None = None,
 ) -> WorkflowRecord | None:
-    """Mark workflow finished and close the run's ``workflow_history`` row."""
+    """Mark workflow finished and close the run's ``workflow_history`` row.
+
+    No-op when the run was already closed (force/node stop): the stop's end
+    stamp and failure must not be overwritten by a runner finishing late.
+    """
+    history_idx = int(workflow_history_idx or 0)
+    if history_idx > 0 and _is_run_cancelled(database_path, workflow.uuid, history_idx):
+        logger.info(
+            "workflow finish skipped: run already closed uuid=%s history=%s",
+            workflow.uuid,
+            history_idx,
+        )
+        return get_workflow_by_uuid(database_path, workflow.uuid)
     finished = mark_workflow_run_finished(database_path, workflow.uuid, success=success)
     executor = user_idx
     if executor is None:
@@ -1495,6 +1645,14 @@ async def _execute_from_index(
             steps.append(WorkflowRunStep(kind="start", label="시작", status="ok"))
             index += 1
             continue
+        # Stop recorded by any pod (force stop / node stop): never start the next step.
+        if _is_run_cancelled(database_path, workflow.uuid, history_idx):
+            return _stopped_run_result(
+                database_path,
+                workflow=workflow,
+                steps=steps,
+                workflow_history_idx=history_idx,
+            )
         if token.kind == "end":
             steps.append(WorkflowRunStep(kind="end", label="종료", status="ok"))
             finished = _finish_workflow_with_history(
@@ -1525,17 +1683,25 @@ async def _execute_from_index(
                     work_uuid=hitl_work_uuid,
                 )
             )
-            job_idx = await _notify_hitl_approval(
-                database_path=database_path,
-                workflow=workflow,
-                requester=requester,
-                approver_userid=userid,
-                diagram=diagram,
-                previous_result=previous,
-                resume_index=index + 1,
-                workflow_history_idx=history_idx,
-                hitl_work_uuid=hitl_work_uuid,
-            )
+            try:
+                job_idx = await _notify_hitl_approval(
+                    database_path=database_path,
+                    workflow=workflow,
+                    requester=requester,
+                    approver_userid=userid,
+                    diagram=diagram,
+                    previous_result=previous,
+                    resume_index=index + 1,
+                    workflow_history_idx=history_idx,
+                    hitl_work_uuid=hitl_work_uuid,
+                )
+            except WorkflowStopRequested:
+                return _stopped_run_result(
+                    database_path,
+                    workflow=workflow,
+                    steps=steps,
+                    workflow_history_idx=history_idx,
+                )
             current = get_workflow_by_uuid(database_path, workflow.uuid)
             return WorkflowRunResult(
                 status="awaiting_approval",
@@ -1589,7 +1755,10 @@ async def _execute_from_index(
         )
         try:
             await _await_work_node_schedule_if_needed(
-                database_path, node, workflow_uuid=workflow.uuid
+                database_path,
+                node,
+                workflow_uuid=workflow.uuid,
+                workflow_history_idx=history_idx,
             )
             attachment_text = _attachment_context_from_previous_hitl(
                 database_path, tokens, index
@@ -1604,6 +1773,7 @@ async def _execute_from_index(
                 message=message,
                 workflow_uuid=workflow.uuid,
                 is_prod=requester_prod_mode,
+                workflow_history_idx=history_idx,
             )
             _assert_structured_work_success(node.script_type, content)
             display_content = _format_structured_work_result(node.script_type, content)
@@ -1682,6 +1852,15 @@ async def _execute_from_index(
                     work_uuid=node.uuid,
                 )
             )
+            if token.fail_work_uuid and _is_run_cancelled(
+                database_path, workflow.uuid, history_idx
+            ):
+                return _stopped_run_result(
+                    database_path,
+                    workflow=workflow,
+                    steps=steps,
+                    workflow_history_idx=history_idx,
+                )
             if token.fail_work_uuid and token.fail_work_uuid not in visited_fail:
                 visited_fail.add(token.fail_work_uuid)
                 fail_node = get_work_node_by_uuid(database_path, token.fail_work_uuid)
@@ -1714,7 +1893,10 @@ async def _execute_from_index(
                 )
                 try:
                     await _await_work_node_schedule_if_needed(
-                        database_path, fail_node, workflow_uuid=workflow.uuid
+                        database_path,
+                        fail_node,
+                        workflow_uuid=workflow.uuid,
+                        workflow_history_idx=history_idx,
                     )
                     fail_message = _build_agent_message(
                         fail_node,
@@ -1730,6 +1912,7 @@ async def _execute_from_index(
                         message=fail_message,
                         workflow_uuid=workflow.uuid,
                         is_prod=requester_prod_mode,
+                        workflow_history_idx=history_idx,
                     )
                     _assert_structured_work_success(fail_node.script_type, fail_content)
                     fail_display = _format_structured_work_result(
@@ -1926,6 +2109,10 @@ async def resume_workflow_after_approval(
         raise ValueError("작업 워크플로우 표현식이 비어 있습니다.")
     if resume_index < 0 or resume_index >= len(tokens):
         raise ValueError(f"승인 재개 위치가 올바르지 않습니다: {resume_index}")
+    if not _is_workflow_run_in_progress(workflow):
+        # Force-stopped (or otherwise finished) while awaiting approval: never
+        # reopen a closed run from a stale approval.
+        raise ValueError("이미 종료된 작업 워크플로우 실행은 재개할 수 없습니다.")
 
     requester = get_user_by_idx(database_path, int(job.requester_idx))
     history_idx = _open_workflow_history_idx(database_path, workflow.uuid)
@@ -1974,6 +2161,8 @@ def fail_workflow_after_rejection(database_path: Path | str, job: JobRecord) -> 
     workflow = get_workflow_by_uuid(database_path, workflow_uuid)
     if workflow is None:
         return None
+    if not _is_workflow_run_in_progress(workflow):
+        return workflow  # already closed (e.g. force stop) — keep its end stamp
     tokens = parse_workflow_document(workflow.workflow)
     history_idx = _open_workflow_history_idx(database_path, workflow.uuid)
     _close_pending_work_node_history(
@@ -2056,3 +2245,82 @@ def stop_running_work_node(
         user_idx=int(getattr(workflow, "owner", 1) or 1),
     )
     return finished or get_workflow_by_uuid(database_path, workflow.uuid)
+
+
+def _is_workflow_run_in_progress(record: WorkflowRecord) -> bool:
+    start = (record.last_start_date or "").strip()
+    end = (record.last_end_date or "").strip()
+    if not start:
+        return False
+    if not end:
+        return True
+    return start > end
+
+
+@dataclass
+class WorkflowForceStopResult:
+    workflow: WorkflowRecord
+    outcome: WorkflowForceStopOutcome
+
+
+def force_stop_workflow(
+    database_path: Path | str,
+    *,
+    workflow_uuid: str,
+) -> WorkflowForceStopResult:
+    """Force-stop a running workflow whatever state it is in.
+
+    Covers a node executing (any pod), a schedule wait, an approval wait (no
+    runner at all) and an orphaned run left by a restarted pod. All DB rows are
+    closed in one transaction (:func:`force_stop_workflow_run`); a live runner
+    notices the closed ``workflow_history`` row at its next checkpoint, cancels
+    the agent invoke and stops without overwriting the stop record.
+    """
+    outcome = force_stop_workflow_run(
+        database_path, workflow_uuid, fail_reason=FORCE_STOP_REASON
+    )
+    # Same-process runner reacts within 0.5s instead of the DB poll interval.
+    for work_uuid in outcome.stopped_work_uuids:
+        try:
+            request_work_node_stop(outcome.workflow_uuid, work_uuid)
+        except ValueError:
+            pass
+
+    workflow = get_workflow_by_uuid(database_path, outcome.workflow_uuid)
+    if workflow is None:
+        raise ValueError("작업 워크플로우를 찾을 수 없습니다.")
+
+    # Best-effort side records (files / agent logs); DB state is already final.
+    for work_uuid in outcome.stopped_work_uuids:
+        node = get_work_node_by_uuid(database_path, work_uuid)
+        if node is None:
+            continue
+        _safe_log_work_node(
+            database_path,
+            node,
+            output_message=FORCE_STOP_REASON,
+            workflow_uuid=workflow.uuid,
+            event="force_stopped",
+            fail_reason=FORCE_STOP_REASON,
+            status="failed",
+        )
+    tokens = parse_workflow_document(workflow.workflow)
+    for history_idx, executor_idx in zip(
+        outcome.workflow_history_idxs, outcome.workflow_history_user_idxs
+    ):
+        _snapshot_workflow_history_result(
+            database_path,
+            workflow=workflow,
+            tokens=tokens,
+            workflow_history_idx=history_idx,
+            user_idx=executor_idx,
+        )
+    logger.info(
+        "workflow force stopped uuid=%s histories=%s node_histories=%s nodes=%s jobs=%s",
+        workflow.uuid,
+        list(outcome.workflow_history_idxs),
+        list(outcome.work_node_history_idxs),
+        list(outcome.stopped_work_uuids),
+        list(outcome.cancelled_job_idxs),
+    )
+    return WorkflowForceStopResult(workflow=workflow, outcome=outcome)

@@ -207,6 +207,7 @@ export function WorkflowPage({ agents, user, onChatComplete }: WorkflowPageProps
   const [billingConfirmModel, setBillingConfirmModel] = useState<string | null>(null);
 
   const [runningUuid, setRunningUuid] = useState<string | null>(null);
+  const [stoppingUuid, setStoppingUuid] = useState<string | null>(null);
   const [runMessage, setRunMessage] = useState<string | null>(null);
   const [designAgentId, setDesignAgentId] = useState<string | null>(null);
 
@@ -546,6 +547,37 @@ export function WorkflowPage({ agents, user, onChatComplete }: WorkflowPageProps
     }
   };
 
+  const handleForceStopWorkflow = async (item: WorkflowItem) => {
+    const confirmed = window.confirm(
+      `"${item.workflow_name}" 작업 워크플로우를 강제 종료하시겠습니까?\n\n` +
+        "- 실행 중인 작업노드는 실패로 기록됩니다.\n" +
+        "- 승인 대기 중인 요청은 취소되어 더 이상 승인할 수 없습니다.\n" +
+        "- 이 실행은 다시 재개할 수 없습니다.",
+    );
+    if (!confirmed) {
+      return;
+    }
+    setStoppingUuid(item.uuid);
+    setError(null);
+    setRunMessage(null);
+    try {
+      const response = await fetch(`/api/workflows/${item.uuid}/force-stop`, {
+        method: "POST",
+      });
+      if (!response.ok) {
+        throw new Error(await parseError(response, "작업 워크플로우 강제 종료에 실패했습니다."));
+      }
+      const payload = (await response.json()) as { message?: string };
+      await Promise.all([loadWorkflows(), loadWorkNodes()]);
+      setRunMessage(payload.message || "작업 워크플로우를 강제 종료했습니다.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "작업 워크플로우 강제 종료에 실패했습니다.");
+      await Promise.all([loadWorkflows(), loadWorkNodes()]).catch(() => undefined);
+    } finally {
+      setStoppingUuid(null);
+    }
+  };
+
   return (
     <div className="flex min-h-0 flex-1 items-stretch gap-4">
       <div className="flex min-h-0 min-w-0 flex-1 gap-4 self-stretch">
@@ -575,6 +607,9 @@ export function WorkflowPage({ agents, user, onChatComplete }: WorkflowPageProps
               const isAwaitingApproval = Boolean(item.awaiting_approval);
               const isRunning = runningUuid === item.uuid || dbRunning || isAwaitingApproval;
               const canRun = !dbRunning && !isAwaitingApproval;
+              // Same rule as the backend: owner, or anyone for a distributed workflow.
+              const canForceStop = (dbRunning || isAwaitingApproval) && (isMine || isDistributed);
+              const isStopping = stoppingUuid === item.uuid;
               const crudFlags = aggregateWorkflowCrud(item.workflow, workNodes);
               return (
                 <div
@@ -694,7 +729,22 @@ export function WorkflowPage({ agents, user, onChatComplete }: WorkflowPageProps
                       ) : null}
                     </div>
                   </button>
-                  <div className="flex justify-end pt-1">
+                  <div className="flex justify-end gap-1.5 pt-1">
+                    {canForceStop ? (
+                      <button
+                        type="button"
+                        disabled={isStopping}
+                        title="실행 중인 작업 워크플로우 강제 종료"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void handleForceStopWorkflow(item);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md border border-rose-600 bg-rose-950/60 px-2.5 py-1 text-[11px] font-medium text-rose-100 hover:bg-rose-900/70 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <WorkflowIcon name="stop" size="xs" label="강제 종료" />
+                        {isStopping ? "종료 중…" : "강제 종료"}
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       disabled={!canRun || isRunning || runningUuid != null}

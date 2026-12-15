@@ -99,6 +99,7 @@ from backend.app.services.workflow_runner import (
     resolve_awaiting_hitl_from_job,
     resolve_hitl_work_uuid_from_job,
     run_workflow,
+    force_stop_workflow,
     stop_running_work_node,
 )
 from backend.app.services.workflow_template_cache import (
@@ -1484,6 +1485,55 @@ async def api_stop_work_node(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return _workflow_response(database_path, finished, user_idx=auth_user.idx)
+
+
+class WorkflowForceStopResponse(BaseModel):
+    message: str
+    stopped_work_nodes: int = 0
+    cancelled_approval_jobs: int = 0
+    workflow: WorkflowResponse
+
+
+@router.post(
+    "/workflows/{workflow_uuid}/force-stop",
+    response_model=WorkflowForceStopResponse,
+)
+async def api_force_stop_workflow(
+    workflow_uuid: str, request: Request
+) -> WorkflowForceStopResponse:
+    """Force-stop a running (or approval-waiting) workflow run."""
+    auth_user = get_request_auth_user(request)
+    database_path = request.app.state.database_path
+    existing = get_workflow_by_uuid(database_path, workflow_uuid)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="작업 워크플로우를 찾을 수 없습니다.")
+    if not (
+        user_owns_workflow(existing, auth_user.idx)
+        or bool(getattr(existing, "distribute", False))
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="소유자이거나 배포된 작업 워크플로우만 강제 종료할 수 있습니다.",
+        )
+    try:
+        result = force_stop_workflow(database_path, workflow_uuid=existing.uuid)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    logger.info(
+        "workflow force stop by user_idx=%s uuid=%s", auth_user.idx, existing.uuid
+    )
+    outcome = result.outcome
+    parts = [f'"{result.workflow.workflow_name}" 작업 워크플로우를 강제 종료했습니다.']
+    if outcome.stopped_work_uuids:
+        parts.append(f"실행 중이던 작업노드 {len(outcome.stopped_work_uuids)}개를 실패로 기록했습니다.")
+    if outcome.cancelled_job_idxs:
+        parts.append(f"승인 대기 요청 {len(outcome.cancelled_job_idxs)}건을 취소했습니다.")
+    return WorkflowForceStopResponse(
+        message=" ".join(parts),
+        stopped_work_nodes=len(outcome.stopped_work_uuids),
+        cancelled_approval_jobs=len(outcome.cancelled_job_idxs),
+        workflow=_workflow_response(database_path, result.workflow, user_idx=auth_user.idx),
+    )
 
 
 @router.delete("/workflows/{workflow_uuid}")
