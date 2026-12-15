@@ -49,7 +49,7 @@ function menuButtonClass(isActive: boolean): string {
 }
 
 function menuItemClass(isActive = false): string {
-  return `inline-flex w-full items-center gap-1.5 px-3 py-2 text-left text-sm ${
+  return `inline-flex w-full items-center gap-1.5 whitespace-nowrap px-3 py-2 text-left text-sm ${
     isActive ? "bg-slate-800 text-sky-200" : "text-slate-200 hover:bg-slate-800"
   }`;
 }
@@ -500,7 +500,7 @@ export function MenuBar({
                       <button
                         type="button"
                         onClick={() => setShowMonitorAreaMenu((current) => !current)}
-                        className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm ${
+                        className={`flex w-full items-center justify-between gap-3 whitespace-nowrap px-3 py-2 text-left text-sm ${
                           showMonitorAreaMenu
                             ? "bg-slate-800 text-sky-200"
                             : "text-slate-200 hover:bg-slate-800"
