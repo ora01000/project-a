@@ -1,0 +1,167 @@
+[entrypoint] WhaTap enabled (WHATAP_HOME=/app/whatap)
+WHATAP: native APM started (PID: 19)
+
+ _      ____       ______Python-AGENT  
+| | /| / / /  ___ /_  __/__ ____
+| |/ |/ / _ \/ _ `// / / _ `/ _ \
+|__/|__/_//_/\_,_//_/  \_,_/ .__/
+                          /_/
+Just Tap, Always Monitoring
+WhaTap Python Agent version 2.3.0, 20261112
+
+WHATAP_HOME: /app/whatap
+Config: /app/whatap/whatap.conf
+Logs: /app/whatap/logs
+
+
+2026-12-07 16:07:50 ERROR [backend.app.api.whatap_webhook] Whatap webhook processing failed: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
+Traceback (most recent call last):
+  File "/app/backend/app/api/whatap_webhook.py", line 40, in receive_whatap_webhook
+    result: WhatapEventResult = await handle_whatap_webhook(
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/whatap_events.py", line 129, in handle_whatap_webhook
+    job = _create_job_from_whatap_event(database_path, event, payload)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/whatap_events.py", line 109, in _create_job_from_whatap_event
+    return create_whatap_event_job(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/db/jobs.py", line 645, in create_whatap_event_job
+    idx = int(cursor.lastrowid)
+          ^^^^^^^^^^^^^^^^^^^^^
+TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
+2026-12-07 16:07:50 ERROR [backend.app.api.whatap_webhook] Whatap webhook processing failed: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
+Traceback (most recent call last):
+  File "/app/backend/app/api/whatap_webhook.py", line 40, in receive_whatap_webhook
+    result: WhatapEventResult = await handle_whatap_webhook(
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/whatap_events.py", line 129, in handle_whatap_webhook
+    job = _create_job_from_whatap_event(database_path, event, payload)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/whatap_events.py", line 109, in _create_job_from_whatap_event
+    return create_whatap_event_job(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/db/jobs.py", line 645, in create_whatap_event_job
+    idx = int(cursor.lastrowid)
+          ^^^^^^^^^^^^^^^^^^^^^
+TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
+2026-12-07 16:07:51 ERROR [backend.app.api.whatap_webhook] Whatap webhook processing failed: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
+Traceback (most recent call last):
+  File "/app/backend/app/api/whatap_webhook.py", line 40, in receive_whatap_webhook
+    result: WhatapEventResult = await handle_whatap_webhook(
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/whatap_events.py", line 129, in handle_whatap_webhook
+    job = _create_job_from_whatap_event(database_path, event, payload)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/whatap_events.py", line 109, in _create_job_from_whatap_event
+    return create_whatap_event_job(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/db/jobs.py", line 645, in create_whatap_event_job
+    idx = int(cursor.lastrowid)
+          ^^^^^^^^^^^^^^^^^^^^^
+TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
+2026-12-07 16:08:23 ERROR [backend.app.api.whatap_webhook] Whatap webhook processing failed: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
+Traceback (most recent call last):
+  File "/app/backend/app/api/whatap_webhook.py", line 40, in receive_whatap_webhook
+    result: WhatapEventResult = await handle_whatap_webhook(
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/whatap_events.py", line 129, in handle_whatap_webhook
+    job = _create_job_from_whatap_event(database_path, event, payload)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/whatap_events.py", line 109, in _create_job_from_whatap_event
+    return create_whatap_event_job(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/db/jobs.py", line 645, in create_whatap_event_job
+    idx = int(cursor.lastrowid)
+          ^^^^^^^^^^^^^^^^^^^^^
+TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
+2026-12-10 10:57:36 ERROR [uvicorn.error] Exception in ASGI application
+Traceback (most recent call last):
+  File "/app/.venv/lib/python3.12/site-packages/uvicorn/protocols/http/h11_impl.py", line 416, in run_asgi
+    result = await app(  # type: ignore[func-returns-value]
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/.venv/lib/python3.12/site-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+    return await self.app(scope, receive, send)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/.venv/lib/python3.12/site-packages/whatap/trace/mod/application/fastapi/instrumentation.py", line 163, in trace
+    await fn(instance, asgi_scope, receive, wrapped_send)
+  File "/app/.venv/lib/python3.12/site-packages/fastapi/applications.py", line 1163, in __call__
+    await super().__call__(scope, receive, send)
+  File "/app/.venv/lib/python3.12/site-packages/starlette/applications.py", line 90, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/app/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 186, in __call__
+    raise exc
+  File "/app/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/app/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 193, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/middleware/session_auth.py", line 107, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 168, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/app/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 144, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/app/.venv/lib/python3.12/site-packages/starlette/middleware/cors.py", line 96, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "/app/.venv/lib/python3.12/site-packages/starlette/middleware/cors.py", line 154, in simple_response
+    await self.app(scope, receive, send)
+  File "/app/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/app/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/app/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/app/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/app/.venv/lib/python3.12/site-packages/starlette/routing.py", line 660, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/app/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 2683, in app
+    await route.handle(scope, receive, send)
+  File "/app/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1753, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "/app/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 2738, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "/app/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1773, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "/app/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1264, in handle
+    await app(scope, receive, send)
+  File "/app/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 150, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/app/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/app/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/app/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 136, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "/app/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 690, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 344, in run_endpoint_function
+    return await dependant.call(**values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/.venv/lib/python3.12/site-packages/whatap/trace/trace_handler.py", line 92, in wrapper
+    raise e
+  File "/app/.venv/lib/python3.12/site-packages/whatap/trace/trace_handler.py", line 88, in wrapper
+    callback = await func(*args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/.venv/lib/python3.12/site-packages/whatap/trace/mod/application/fastapi/instrumentation.py", line 241, in trace
+    callback = await fn(*args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/api/workflow.py", line 1425, in api_run_workflow
+    result: WorkflowRunResult = await run_workflow(
+                                ^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/workflow_runner.py", line 1891, in run_workflow
+    return await _execute_from_index(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/workflow_runner.py", line 1528, in _execute_from_index
+    job_idx = await _notify_hitl_approval(
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/workflow_runner.py", line 1254, in _notify_hitl_approval
+    job = create_job_from_intake(
+          ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/db/jobs.py", line 566, in create_job_from_intake
+    idx = int(cursor.lastrowid)
+          ^^^^^^^^^^^^^^^^^^^^^
+TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
