@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Callable
 
 from backend.app.agents.mock_platform_agents import WORKFLOW_AGENT_LOCAL_AGENT_ID
 from backend.app.config import WorkflowAgentSettings, load_workflow_agent_settings
@@ -144,6 +145,41 @@ def resolve_workflow_agent_id(
     )
 
 
+def workflow_design_agent_matcher(
+    database_path: str | Path,
+    runtime_mode: str,
+    *,
+    settings: WorkflowAgentSettings | None = None,
+    is_prod: int | None = None,
+) -> Callable[[str], bool]:
+    """Return a predicate equivalent to :func:`is_workflow_design_agent_id`.
+
+    The workflow design agent id is resolved (settings.yaml + agentruntime lookup)
+    at most once, on the first id that needs it, so checking many ids in one
+    request (e.g. every chat log entry) costs one query instead of one per id.
+    """
+    resolved: list[str | None] = []
+
+    def matches(agent_id: str) -> bool:
+        normalized = agent_id.strip()
+        if not normalized:
+            return False
+        if normalized == WORKFLOW_AGENT_LOCAL_AGENT_ID:
+            return True
+        if not resolved:
+            resolved.append(
+                try_resolve_workflow_agent_id(
+                    database_path,
+                    runtime_mode,
+                    settings=settings,
+                    is_prod=is_prod,
+                )
+            )
+        return resolved[0] is not None and resolved[0] == normalized
+
+    return matches
+
+
 def is_workflow_design_agent_id(
     agent_id: str,
     database_path: str | Path,
@@ -152,16 +188,13 @@ def is_workflow_design_agent_id(
     settings: WorkflowAgentSettings | None = None,
     is_prod: int | None = None,
 ) -> bool:
-    """True when ``agent_id`` is the configured workflow design agent."""
-    normalized = agent_id.strip()
-    if not normalized:
-        return False
-    if normalized == WORKFLOW_AGENT_LOCAL_AGENT_ID:
-        return True
-    resolved = try_resolve_workflow_agent_id(
+    """True when ``agent_id`` is the configured workflow design agent.
+
+    For many ids in one request use :func:`workflow_design_agent_matcher`.
+    """
+    return workflow_design_agent_matcher(
         database_path,
         runtime_mode,
         settings=settings,
         is_prod=is_prod,
-    )
-    return resolved is not None and resolved == normalized
+    )(agent_id)

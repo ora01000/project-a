@@ -26,7 +26,10 @@ from backend.app.services.chat_input_history_store import (
     get_chat_input_history,
 )
 from backend.app.services.workflow_agent_enrich import enrich_workflow_agent_json
-from backend.app.services.workflow_design_agent import is_workflow_design_agent_id
+from backend.app.services.workflow_design_agent import (
+    is_workflow_design_agent_id,
+    workflow_design_agent_matcher,
+)
 
 router = APIRouter(tags=["chat"])
 
@@ -325,6 +328,11 @@ async def get_user_chat_logs(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     hide_tools = _is_http_runtime(request)
+    # Resolve the workflow design agent once per request, not once per log entry.
+    is_workflow_design_agent = workflow_design_agent_matcher(
+        request.app.state.database_path,
+        normalize_runtime_mode(getattr(request.app.state, "agent_runtime_mode", "mock")),
+    )
     entries = [
         UserCommLogEntry(
             timestamp=str(entry.get("timestamp", "")),
@@ -340,11 +348,7 @@ async def get_user_chat_logs(
         )
         for entry in payload.get("entries", [])
         if isinstance(entry, dict)
-        and not is_workflow_design_agent_id(
-            str(entry.get("agent_id") or ""),
-            request.app.state.database_path,
-            normalize_runtime_mode(getattr(request.app.state, "agent_runtime_mode", "mock")),
-        )
+        and not is_workflow_design_agent(str(entry.get("agent_id") or ""))
     ]
 
     return UserCommLogResponse(
