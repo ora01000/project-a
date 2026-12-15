@@ -1,0 +1,76 @@
+[entrypoint] WhaTap enabled (WHATAP_HOME=/app/whatap)
+WHATAP: native APM started (PID: 19)
+
+ _      ____       ______Python-AGENT  
+| | /| / / /  ___ /_  __/__ ____
+| |/ |/ / _ \/ _ `// / / _ `/ _ \
+|__/|__/_//_/\_,_//_/  \_,_/ .__/
+                          /_/
+Just Tap, Always Monitoring
+WhaTap Python Agent version 2.3.0, 20261112
+
+WHATAP_HOME: /app/whatap
+Config: /app/whatap/whatap.conf
+Logs: /app/whatap/logs
+
+
+2026-12-07 16:07:50 ERROR [backend.app.api.whatap_webhook] Whatap webhook processing failed: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
+Traceback (most recent call last):
+  File "/app/backend/app/api/whatap_webhook.py", line 40, in receive_whatap_webhook
+    result: WhatapEventResult = await handle_whatap_webhook(
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/whatap_events.py", line 129, in handle_whatap_webhook
+    job = _create_job_from_whatap_event(database_path, event, payload)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/whatap_events.py", line 109, in _create_job_from_whatap_event
+    return create_whatap_event_job(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/db/jobs.py", line 645, in create_whatap_event_job
+    idx = int(cursor.lastrowid)
+          ^^^^^^^^^^^^^^^^^^^^^
+TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
+2026-12-07 16:08:23 ERROR [backend.app.api.whatap_webhook] Whatap webhook processing failed: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
+Traceback (most recent call last):
+  File "/app/backend/app/api/whatap_webhook.py", line 40, in receive_whatap_webhook
+    result: WhatapEventResult = await handle_whatap_webhook(
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/whatap_events.py", line 129, in handle_whatap_webhook
+    job = _create_job_from_whatap_event(database_path, event, payload)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/whatap_events.py", line 109, in _create_job_from_whatap_event
+    return create_whatap_event_job(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/db/jobs.py", line 645, in create_whatap_event_job
+    idx = int(cursor.lastrowid)
+          ^^^^^^^^^^^^^^^^^^^^^
+TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
+2026-12-07 16:08:23 ERROR [backend.app.api.whatap_webhook] Whatap webhook processing failed: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
+Traceback (most recent call last):
+  File "/app/backend/app/api/whatap_webhook.py", line 40, in receive_whatap_webhook
+    result: WhatapEventResult = await handle_whatap_webhook(
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/whatap_events.py", line 129, in handle_whatap_webhook
+    job = _create_job_from_whatap_event(database_path, event, payload)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/whatap_events.py", line 109, in _create_job_from_whatap_event
+    return create_whatap_event_job(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/db/jobs.py", line 645, in create_whatap_event_job
+    idx = int(cursor.lastrowid)
+          ^^^^^^^^^^^^^^^^^^^^^
+TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
+2026-12-07 16:08:24 ERROR [backend.app.api.whatap_webhook] Whatap webhook processing failed: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
+Traceback (most recent call last):
+  File "/app/backend/app/api/whatap_webhook.py", line 40, in receive_whatap_webhook
+    result: WhatapEventResult = await handle_whatap_webhook(
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/whatap_events.py", line 129, in handle_whatap_webhook
+    job = _create_job_from_whatap_event(database_path, event, payload)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/services/whatap_events.py", line 109, in _create_job_from_whatap_event
+    return create_whatap_event_job(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/app/db/jobs.py", line 645, in create_whatap_event_job
+    idx = int(cursor.lastrowid)
+          ^^^^^^^^^^^^^^^^^^^^^
+TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
