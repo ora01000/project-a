@@ -7,7 +7,7 @@ import os
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Iterator, Literal
+from typing import Any, Callable, Iterator, Literal
 from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
@@ -60,12 +60,30 @@ def qmark_to_pyformat(sql: str) -> str:
     return re.sub(r"\?", "%s", escaped)
 
 
-class PostgresCursor:
-    """Cursor wrapper exposing ``lastrowid`` after INSERT."""
+_UNSET = object()
 
-    def __init__(self, cursor: Any, *, lastrowid: int | None = None) -> None:
+
+class PostgresCursor:
+    """Cursor wrapper exposing ``lastrowid`` after INSERT.
+
+    ``lastrowid`` is resolved lazily (``SELECT LASTVAL()``) only when a caller reads
+    it, i.e. only for INSERTs into tables with a serial/identity column. Probing
+    LASTVAL eagerly after every INSERT raised "lastval is not yet defined" for
+    tables without a sequence (mynote_contents, jobs_result, ...). The app caught
+    it, but APM DB instrumentation (WhaTap) records DB errors and re-raises them
+    when the request handler returns, turning a handled probe into a 500.
+    """
+
+    def __init__(self, cursor: Any, *, lastval_loader: Callable[[], int | None] | None = None) -> None:
         self._cursor = cursor
-        self.lastrowid = lastrowid
+        self._lastval_loader = lastval_loader
+        self._lastrowid: Any = _UNSET
+
+    @property
+    def lastrowid(self) -> int | None:
+        if self._lastrowid is _UNSET:
+            self._lastrowid = self._lastval_loader() if self._lastval_loader else None
+        return self._lastrowid
 
     def fetchone(self):
         return self._cursor.fetchone()
@@ -88,25 +106,29 @@ class PostgresConnection:
         converted = qmark_to_pyformat(sql)
         cursor = self._raw.cursor()
         cursor.execute(converted, parameters or ())
-        lastrowid: int | None = None
         if re.match(r"^\s*INSERT\b", converted, flags=re.IGNORECASE):
-            # LASTVAL() fails when the INSERT target has no serial/identity
-            # column (e.g. mynote_contents). Without a savepoint that error
-            # aborts the whole transaction and silently drops the INSERT on
-            # commit/rollback.
-            probe = self._raw.cursor()
-            probe.execute("SAVEPOINT ax_lastval_probe")
-            try:
-                probe.execute("SELECT LASTVAL()")
-                row = probe.fetchone()
-                if row is not None:
-                    value = row[0] if not hasattr(row, "keys") else next(iter(row.values()))
-                    lastrowid = int(value)
-                probe.execute("RELEASE SAVEPOINT ax_lastval_probe")
-            except Exception:
-                probe.execute("ROLLBACK TO SAVEPOINT ax_lastval_probe")
-                lastrowid = None
-        return PostgresCursor(cursor, lastrowid=lastrowid)
+            return PostgresCursor(cursor, lastval_loader=self._load_lastval)
+        return PostgresCursor(cursor)
+
+    def _load_lastval(self) -> int | None:
+        """``SELECT LASTVAL()`` for ``cursor.lastrowid`` (read right after the INSERT).
+
+        Kept inside a savepoint so a misuse (reading lastrowid of a table without a
+        sequence) cannot abort the caller's transaction.
+        """
+        probe = self._raw.cursor()
+        probe.execute("SAVEPOINT ax_lastval_probe")
+        try:
+            probe.execute("SELECT LASTVAL()")
+            row = probe.fetchone()
+            probe.execute("RELEASE SAVEPOINT ax_lastval_probe")
+        except Exception:
+            probe.execute("ROLLBACK TO SAVEPOINT ax_lastval_probe")
+            return None
+        if row is None:
+            return None
+        value = row[0] if not hasattr(row, "keys") else next(iter(row.values()))
+        return int(value)
 
     def executemany(self, sql: str, seq_of_parameters) -> None:
         converted = qmark_to_pyformat(sql)
