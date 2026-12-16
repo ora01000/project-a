@@ -7,7 +7,10 @@ from typing import Any
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
-from backend.app.config import resolve_inventory_api_base_url
+from backend.app.config import (
+    resolve_inventory_api_base_url,
+    resolve_inventory_api_long_timeout_seconds,
+)
 from backend.app.db.roles import is_admin_role
 from backend.app.middleware.session_auth import get_request_auth_user
 from backend.app.services.inventory_external import (
@@ -170,6 +173,7 @@ async def api_inventory_api_debug_upload_csv(
             path="/uploadCSV",
             base_url=base_url,
             files={"file": (name, content, file.content_type or "text/csv")},
+            timeout_seconds=resolve_inventory_api_long_timeout_seconds(),
         )
     except InventoryExternalApiError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -197,6 +201,7 @@ async def api_inventory_api_debug_transfer(
             path="/transferCSV2Table",
             base_url=body.base_url,
             json_body=payload,
+            timeout_seconds=resolve_inventory_api_long_timeout_seconds(),
         )
     except InventoryExternalApiError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -341,6 +346,7 @@ async def api_inventory_api_debug_retrieve(
             path="/retrieve",
             base_url=body.base_url,
             json_body=_body_without_base(body),
+            timeout_seconds=resolve_inventory_api_long_timeout_seconds(),
         )
     except InventoryExternalApiError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -392,6 +398,7 @@ async def api_inventory_api_debug_transfer_json(
             path="/transferJSON2Table",
             base_url=body.base_url,
             json_body=_body_without_base(body),
+            timeout_seconds=resolve_inventory_api_long_timeout_seconds(),
         )
     except InventoryExternalApiError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc

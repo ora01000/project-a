@@ -56,6 +56,12 @@ spec:
                   name: ax-platform-config
                   key: RECEIVED_MAIL_ATTACHMENT_HOME
                   optional: true
+            - name: INVENTORY_API_LONG_TIMEOUT_SECONDS
+              valueFrom:
+                configMapKeyRef:
+                  name: ax-platform-config
+                  key: INVENTORY_API_LONG_TIMEOUT_SECONDS
+                  optional: true
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:

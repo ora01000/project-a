@@ -11,6 +11,7 @@ import httpx
 
 from backend.app.config import (
     resolve_inventory_api_base_url,
+    resolve_inventory_api_long_timeout_seconds,
     resolve_inventory_csv_transfer_url,
     resolve_inventory_csv_upload_url,
 )
@@ -18,6 +19,13 @@ from backend.app.config import (
 logger = logging.getLogger(__name__)
 
 _DEFAULT_TIMEOUT = 60.0
+
+
+def _long_timeout(timeout_seconds: float | None) -> float:
+    """Explicit timeout, else the configurable bulk extract/load timeout."""
+    if timeout_seconds is not None and timeout_seconds > 0:
+        return timeout_seconds
+    return resolve_inventory_api_long_timeout_seconds()
 
 
 class InventoryExternalApiError(Exception):
@@ -98,7 +106,7 @@ async def upload_csv_to_external_inventory_api(
     filename: str,
     upload_url: str | None = None,
     base_url: str | None = None,
-    timeout_seconds: float = _DEFAULT_TIMEOUT,
+    timeout_seconds: float | None = None,
 ) -> dict[str, object]:
     """POST multipart ``file`` to external ``/uploadCSV``.
 
@@ -106,6 +114,7 @@ async def upload_csv_to_external_inventory_api(
 
         {"filename": "t.csv", "stored_path": "/data/csv/t.csv", "size_bytes": 18}
     """
+    timeout_seconds = _long_timeout(timeout_seconds)
     name = Path((filename or "upload.csv").strip()).name or "upload.csv"
     if not name.lower().endswith(".csv"):
         name = f"{name}.csv"
@@ -173,9 +182,10 @@ async def transfer_csv_to_external_table(
     created_by: int | None = None,
     transfer_url: str | None = None,
     base_url: str | None = None,
-    timeout_seconds: float = _DEFAULT_TIMEOUT,
+    timeout_seconds: float | None = None,
 ) -> dict[str, object]:
     """POST ``{filename, tablename, ...}`` to external ``/transferCSV2Table``."""
+    timeout_seconds = _long_timeout(timeout_seconds)
     name = Path((filename or "").strip()).name
     if not name:
         raise InventoryExternalUploadError("transferCSV2Table 에 필요한 filename이 없습니다.")
@@ -854,9 +864,10 @@ async def retrieve_origin_api_via_inventory_api(
     snow_token_api_params: str | None = None,
     snow_token_api_headers: str | None = None,
     base_url: str | None = None,
-    timeout_seconds: float = _DEFAULT_TIMEOUT,
+    timeout_seconds: float | None = None,
 ) -> dict[str, Any]:
     """Delegate fetch to inventory-api ``POST /retrieve`` (returns response_json)."""
+    timeout_seconds = _long_timeout(timeout_seconds)
     url = (api_url or "").strip()
     if not url.lower().startswith(("http://", "https://")):
         raise InventoryExternalApiError("invalid_api_url")
@@ -915,9 +926,10 @@ async def transfer_json_to_external_table(
     response_json: Any,
     tablename: str,
     base_url: str | None = None,
-    timeout_seconds: float = _DEFAULT_TIMEOUT,
+    timeout_seconds: float | None = None,
 ) -> dict[str, Any]:
     """POST ``/transferJSON2Table`` to stage/replace a data table from JSON."""
+    timeout_seconds = _long_timeout(timeout_seconds)
     table = (tablename or "").strip()
     if not table:
         raise InventoryExternalUploadError("transferJSON2Table 에 필요한 tablename이 없습니다.")

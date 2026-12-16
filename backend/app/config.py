@@ -308,6 +308,11 @@ class AppSettings(BaseSettings):
         default="",
         alias="INVENTORY_CSV_UPLOAD_URL",
     )
+    inventory_api_long_timeout_seconds: float = Field(
+        # Bulk extract/load calls (/retrieve, /transferJSON2Table, /uploadCSV, /transferCSV2Table).
+        default=600.0,
+        alias="INVENTORY_API_LONG_TIMEOUT_SECONDS",
+    )
     fastspell_base_url: str = Field(
         # Empty → resolve_fastspell_base_url() picks mock/http default by AGENT_RUNTIME_MODE.
         default="",
@@ -1270,6 +1275,24 @@ def resolve_fastspell_base_url() -> str:
     if mode == "http":
         return FASTSPELL_HTTP_BASE_URL
     return FASTSPELL_MOCK_BASE_URL
+
+
+INVENTORY_API_LONG_TIMEOUT_DEFAULT_SECONDS = 600.0
+
+
+def resolve_inventory_api_long_timeout_seconds() -> float:
+    """Timeout for bulk inventory-api calls (record extract and table load).
+
+    ``INVENTORY_API_LONG_TIMEOUT_SECONDS`` wins; invalid or non-positive values fall
+    back to the default (600s). Keep the OKD Route timeout above this value.
+    """
+    try:
+        value = float(AppSettings().inventory_api_long_timeout_seconds)
+    except (TypeError, ValueError):
+        return INVENTORY_API_LONG_TIMEOUT_DEFAULT_SECONDS
+    if value <= 0:
+        return INVENTORY_API_LONG_TIMEOUT_DEFAULT_SECONDS
+    return value
 
 
 def resolve_inventory_csv_upload_url() -> str:
