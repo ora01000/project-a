@@ -1,4 +1,4 @@
-"""Job request intake API (Teams / Power Automate inbound)."""
+"""Job request intake API (authenticated users only; external inbound removed)."""
 
 from __future__ import annotations
 

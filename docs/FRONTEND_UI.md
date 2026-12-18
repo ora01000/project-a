@@ -25,7 +25,6 @@ flowchart TD
     G --> I[notice-board]
     G --> J[agent-connections / agent-assignment †]
     E --> K[환경설정 모달들]
-    E --> L[TeamsInboundDebugWatcher]
 ```
 
 † 관리자 전용. 비관리자 접근 시 `dashboard`로 리다이렉트.
@@ -43,7 +42,6 @@ flowchart TD
 ├─────────────────────────────────────────────────────────────────┤
 │ DashboardPage (기본 콘솔)  +  activeView 오버레이 페이지         │
 └─────────────────────────────────────────────────────────────────┘
-│ TeamsInboundDebugWatcher (조건부)                                │
 ```
 
 | Provider | 파일 | 역할 |
@@ -184,11 +182,10 @@ flowchart LR
 | 사용자명 / 로그아웃 | `ProfileEditModal`, `ConfirmDialog` |
 | 로그인 | `RegisterUserModal`, `MadangRegisterModal`, `AdminBypassPasskeyModal`, `PendingApprovalModal`, `ProfileCompleteModal`, `WelcomeBackModal` |
 | 채팅 | `OpenAiBillingConfirmDialog` |
-| 전역 | `TeamsInboundDebugWatcher` |
 
 페이지 내: `UserFormModal`, `NoticeFormModal`, `AgentConnectionFormModal` 등.
 
-제거됨: Inventory/Job/Signup 알림 카드, InventoryApproval(HITL), InfraCollect/TestJobSend, Topology, PromptDebug.
+제거됨: Inventory/Job/Signup 알림 카드, InventoryApproval(HITL), InfraCollect/TestJobSend, Topology, PromptDebug, TeamsInboundDebugWatcher(Teams / Power Automate 수신 팝업).
 
 ---
 
@@ -209,7 +206,6 @@ flowchart LR
 | 에이전트·사용자 | 15초 | `/api/agents`, 사용자 관련 |
 | 작업 진행 | 10초 | `/api/jobs/workflow` |
 | 세션 | 15초 | 로컬 세션 + `/api/auth/me` (부트) |
-| Teams 디버그 | 3초 | `/api/debug/teams-power-automate/pending` |
 
 `HealthInfo.runtime_capabilities`는 타입에만 있고 UI 게이팅에는 **미사용**. `runtime_mode`만 목업 LLM 메뉴·연결 유형 기본값에 사용.
 

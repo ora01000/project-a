@@ -5,7 +5,6 @@ import { WorkflowPage } from "./components/workflow/WorkflowPage";
 import { InventoryPage } from "./components/inventory/InventoryPage";
 import { LoginPage } from "./components/LoginPage";
 import { MenuBar } from "./components/MenuBar";
-import { TeamsInboundDebugWatcher } from "./components/TeamsInboundDebugWatcher";
 import { NoticeBoardPage } from "./components/notices/NoticeBoardPage";
 import { AgentConnectionListPage } from "./components/agentruntime/AgentConnectionListPage";
 import { AgentAssignmentPage } from "./components/users/AgentAssignmentPage";
@@ -362,7 +361,6 @@ export default function App() {
           <NoticeBoardPage user={user} onClose={closeOverlay} />
         ) : null}
       </div>
-      <TeamsInboundDebugWatcher />
     </>
   );
 }

@@ -21,7 +21,6 @@ PUBLIC_API_ROUTES: set[tuple[str, str]] = {
     ("POST", "/api/auth/madang/admin-bypass"),
     ("POST", "/api/auth/register"),
     ("POST", "/api/auth/madang/register"),
-    ("POST", "/api/jobs"),
     ("POST", "/api/webhooks/whatap"),
     ("GET", "/api/release-notes"),
 }
